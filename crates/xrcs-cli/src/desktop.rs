@@ -104,7 +104,9 @@ pub fn run_desktop(args: DesktopArgs) -> anyhow::Result<()> {
     println!("xr-code-studio Desktop Shell running at {url}");
     let _ = child.wait();
     if should_hold_server_until_ctrl_c(shell_mode, launched_at.elapsed()) {
-        println!("Desktop browser delegated; keeping localhost server alive at {url} (Ctrl+C to stop)");
+        println!(
+            "Desktop browser delegated; keeping localhost server alive at {url} (Ctrl+C to stop)"
+        );
         let _ = rt.block_on(tokio::signal::ctrl_c());
     }
     server_handle.abort();
@@ -145,7 +147,10 @@ fn write_desktop_entry(desktop_dir: Option<&Path>) -> anyhow::Result<PathBuf> {
         };
         fs::create_dir_all(&dir)?;
         let path = dir.join("xrcs-desktop.cmd");
-        fs::write(&path, "@echo off\r\nstart \"\" \"%~dp0xrcs.exe\" desktop %*\r\n")?;
+        fs::write(
+            &path,
+            "@echo off\r\nstart \"\" \"%~dp0xrcs.exe\" desktop %*\r\n",
+        )?;
         return Ok(path);
     }
 
@@ -207,7 +212,11 @@ fn detect_launcher() -> (ShellMode, Option<PathBuf>) {
             return (ShellMode::WindowsStart, Some(cmd));
         }
     }
-    let ff_name = if cfg!(windows) { "firefox.exe" } else { "firefox" };
+    let ff_name = if cfg!(windows) {
+        "firefox.exe"
+    } else {
+        "firefox"
+    };
     if let Some(p) = find_on_path(ff_name) {
         return (ShellMode::FirefoxWindow, Some(p));
     }
@@ -332,7 +341,11 @@ mod tests {
     #[test]
     fn finds_windows_edge_under_spanish_utf8_profile_root() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("Usuarios").join("María José").join("AppData");
+        let root = tmp
+            .path()
+            .join("Usuarios")
+            .join("María José")
+            .join("AppData");
         let edge = root
             .join("Microsoft")
             .join("Edge")

@@ -286,6 +286,26 @@ fn walk_expr(
             may_defined.insert(var.clone());
             walk_expr(prog, *body, &mut loop_must, may_defined, uses, has_barrier);
         }
+        HirExprKind::SuperAssign { target, value, .. } => {
+            walk_expr(prog, *value, must_defined, may_defined, uses, has_barrier);
+            may_defined.insert(target.clone());
+            *has_barrier = true;
+        }
+        HirExprKind::While { cond, body } => {
+            walk_expr(prog, *cond, must_defined, may_defined, uses, has_barrier);
+            let mut loop_must = must_defined.clone();
+            walk_expr(prog, *body, &mut loop_must, may_defined, uses, has_barrier);
+        }
+        HirExprKind::Repeat { body } => {
+            let mut loop_must = must_defined.clone();
+            walk_expr(prog, *body, &mut loop_must, may_defined, uses, has_barrier);
+        }
+        HirExprKind::Return(opt) => {
+            if let Some(inner) = opt {
+                walk_expr(prog, *inner, must_defined, may_defined, uses, has_barrier);
+            }
+        }
+        HirExprKind::Break | HirExprKind::Next => {}
         HirExprKind::Unary { expr: inner, .. } => {
             walk_expr(prog, *inner, must_defined, may_defined, uses, has_barrier);
         }
@@ -342,5 +362,38 @@ fn walk_expr(
             walk_expr(prog, *rhs, must_defined, may_defined, uses, has_barrier);
         }
         HirExprKind::Literal(_) | HirExprKind::Placeholder | HirExprKind::Dynamic => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dag_handles_while_repeat_return_and_super_assign_barrier() {
+        let src = "\
+# %% c1
+k <- 0L
+while (k < 3L) {
+  acc <- k
+  k <- k + 1L
+}
+# %% c2
+repeat {
+  if (acc > 0L) { break }
+  next
+}
+f <- function(z) { return(z + acc) }
+# %% c3
+g <- function() { acc <<- 10L }
+";
+        let nodes = compute_cell_dag(src, 0, &BTreeMap::new());
+        assert_eq!(nodes.len(), 3);
+        assert!(nodes[0].defines.contains(&"acc".to_string()));
+        assert!(!nodes[0].has_dynamic_barrier);
+        assert!(nodes[1].depends_on.contains(&"c1".to_string()));
+        assert!(!nodes[1].has_dynamic_barrier);
+        assert!(nodes[2].has_dynamic_barrier);
+        assert_eq!(nodes[2].status, CellStatus::Tainted);
     }
 }

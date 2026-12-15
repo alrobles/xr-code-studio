@@ -24,7 +24,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -44,7 +43,7 @@ dependencies = [
 [[package]]
 name = "air_r_factory"
 version = "0.1.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "air_r_syntax",
  "biome_rowan",
@@ -53,7 +52,7 @@ dependencies = [
 [[package]]
 name = "air_r_parser"
 version = "0.1.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "air_r_factory",
  "air_r_syntax",
@@ -65,7 +64,7 @@ dependencies = [
 [[package]]
 name = "air_r_syntax"
 version = "0.1.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "biome_rowan",
  "serde",
@@ -3499,7 +3498,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4425,7 +4424,7 @@ dependencies = [
 [[package]]
 name = "xr-diagnostic"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "annotate-snippets",
  "serde",
@@ -4436,7 +4435,7 @@ dependencies = [
 [[package]]
 name = "xr-hir"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "bumpalo",
  "xr-syntax",
@@ -4445,7 +4444,7 @@ dependencies = [
 [[package]]
 name = "xr-mcp"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "anyhow",
  "serde",
@@ -4461,7 +4460,7 @@ dependencies = [
 [[package]]
 name = "xr-pkg"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "anyhow",
  "flate2",
@@ -4482,7 +4481,7 @@ dependencies = [
 [[package]]
 name = "xr-syntax"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "air_r_factory",
  "air_r_parser",
@@ -4494,7 +4493,7 @@ dependencies = [
 [[package]]
 name = "xr-transpile"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "anyhow",
  "xr-syntax",
@@ -4503,7 +4502,7 @@ dependencies = [
 [[package]]
 name = "xr-types"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -4515,7 +4514,7 @@ dependencies = [
 [[package]]
 name = "xr-worker"
 version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=6aa7d99b7a751cee3abcf62f63e49c85a66bb665#6aa7d99b7a751cee3abcf62f63e49c85a66bb665"
+source = "git+https://github.com/alrobles/xr.git?rev=f5ac4722ea54b0146a86ad7f319318eb144993ee#f5ac4722ea54b0146a86ad7f319318eb144993ee"
 dependencies = [
  "anyhow",
  "hex",
