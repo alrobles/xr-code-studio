@@ -1,0 +1,11 @@
+/target/
+/refs/
+/.didal_runs/
+node_modules/
+dist/
+*.tmp
+.DS_Store
+
+.xr-harness/
+*-cran/
+*-tarball/

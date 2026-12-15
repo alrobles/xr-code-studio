@@ -1,0 +1,31 @@
+[package]
+name = "xrcs-harness"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+futures = "0.3"
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+strands = { workspace = true }
+tokio = { workspace = true }
+xr-diagnostic = { workspace = true }
+xr-mcp = { workspace = true }
+xr-pkg = { workspace = true }
+xr-transpile = { workspace = true }
+xr-worker = { workspace = true }
+xrcs-core = { workspace = true }
+xrcs-protocol = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
