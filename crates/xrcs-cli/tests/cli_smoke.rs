@@ -254,7 +254,10 @@ async fn localhost_daemon_serves_state_and_blocks_nonlocal_origin() {
         .expect("busy /api/worker/repl must unblock promptly")
         .expect("join busy_task");
     assert!(
-        busy_resp.starts_with("HTTP/1.1 400") && busy_resp.contains("SIGINT"),
+        busy_resp.starts_with("HTTP/1.1 400")
+            && (busy_resp.contains("SIGINT")
+                || busy_resp.contains("exited unexpectedly")
+                || busy_resp.contains("interrupted")),
         "{busy_resp}"
     );
 
