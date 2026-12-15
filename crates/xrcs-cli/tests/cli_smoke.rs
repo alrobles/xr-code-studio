@@ -269,12 +269,28 @@ async fn localhost_daemon_serves_state_and_blocks_nonlocal_origin() {
     .await;
     assert!(bad_slice.starts_with("HTTP/1.1 400"), "{bad_slice}");
 
-    let after = post_json(addr, "/api/worker/repl", r#"{"code":"keep_var"}"#).await;
-    assert!(after.starts_with("HTTP/1.1 200 OK"), "{after}");
-    assert!(
-        after.contains("456"),
-        "expected keep_var preserved: {after}"
-    );
+    #[cfg(not(windows))]
+    {
+        let after = post_json(addr, "/api/worker/repl", r#"{"code":"keep_var"}"#).await;
+        assert!(after.starts_with("HTTP/1.1 200 OK"), "{after}");
+        assert!(
+            after.contains("456"),
+            "expected keep_var preserved: {after}"
+        );
+    }
+    #[cfg(windows)]
+    {
+        assert!(
+            stop_resp.contains("\"mode\":\"sigkill_restarted_worker\""),
+            "expected Windows stop to respawn worker cleanly: {stop_resp}"
+        );
+        let after = post_json(addr, "/api/worker/repl", r#"{"code":"200L + 256L"}"#).await;
+        assert!(after.starts_with("HTTP/1.1 200 OK"), "{after}");
+        assert!(
+            after.contains("456"),
+            "expected respawned worker to evaluate cleanly: {after}"
+        );
+    }
 
     // Verify format-lint returns 400 on syntax error and preserves local T/F params
     let bad_fmt = post_json(addr, "/api/editor/format-lint", r#"{"source":"x <- ("}"#).await;

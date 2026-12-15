@@ -26,14 +26,14 @@ xrcs-daemon = { path = "./crates/xrcs-daemon" }
 strands = { git = "https://github.com/alrobles/harness-sdk.git", rev = "cfe77adefa02928cffbfaba69e4ba4e1173c8e0e", default-features = false, features = ["openai", "anthropic"] }
 
 # Upstream MIT static compiler crates from alrobles/xr (0% libR)
-xr-syntax = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
-xr-diagnostic = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
-xr-hir = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
-xr-types = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
-xr-transpile = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
-xr-pkg = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
-xr-mcp = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
-xr-worker = { git = "https://github.com/alrobles/xr.git", rev = "f74718cc708852bf93836306a4f86c0f0a05a723" }
+xr-syntax = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
+xr-diagnostic = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
+xr-hir = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
+xr-types = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
+xr-transpile = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
+xr-pkg = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
+xr-mcp = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
+xr-worker = { git = "https://github.com/alrobles/xr.git", rev = "6aa7d99b7a751cee3abcf62f63e49c85a66bb665" }
 
 anyhow = "1.0.104"
 axum = "0.8"

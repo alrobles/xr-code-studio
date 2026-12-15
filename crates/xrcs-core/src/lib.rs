@@ -240,7 +240,9 @@ impl StudioEngine {
                 self.worker_control.clone(),
             )?);
         }
-        Ok(self.worker.as_mut().expect("worker initialized"))
+        let worker = self.worker.as_mut().expect("worker initialized");
+        worker.ensure_alive()?;
+        Ok(worker)
     }
 
     fn executed_cells_for_active_buffer(&self) -> BTreeMap<String, ExecutedCellRecord> {

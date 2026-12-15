@@ -273,31 +273,34 @@ pub(crate) async fn stop_worker_handler(
             .into_response();
     }
 
-    let _ = state.harness.worker_control.send_sigint();
-    for _ in 0..12 {
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        if !state.harness.worker_control.is_evaluating()
-            && let Ok(guard) = state.harness.engine.try_lock()
-        {
-            let gen_id = guard.worker_generation();
-            drop(guard);
-            let _ = seal_m4_mutation(
-                &state,
-                "repl.console",
-                "worker_stop",
-                json!({ "mode": "sigint_preserved_env" }),
-                format!("Stopped worker gen {gen_id} via SIGINT"),
-            );
-            return (
-                StatusCode::OK,
-                Json(json!({
-                    "stopped": true,
-                    "was_busy": true,
-                    "mode": "sigint_preserved_env",
-                    "worker_generation": gen_id,
-                })),
-            )
-                .into_response();
+    #[cfg(not(windows))]
+    {
+        let _ = state.harness.worker_control.send_sigint();
+        for _ in 0..12 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            if !state.harness.worker_control.is_evaluating()
+                && let Ok(guard) = state.harness.engine.try_lock()
+            {
+                let gen_id = guard.worker_generation();
+                drop(guard);
+                let _ = seal_m4_mutation(
+                    &state,
+                    "repl.console",
+                    "worker_stop",
+                    json!({ "mode": "sigint_preserved_env" }),
+                    format!("Stopped worker gen {gen_id} via SIGINT"),
+                );
+                return (
+                    StatusCode::OK,
+                    Json(json!({
+                        "stopped": true,
+                        "was_busy": true,
+                        "mode": "sigint_preserved_env",
+                        "worker_generation": gen_id,
+                    })),
+                )
+                    .into_response();
+            }
         }
     }
 

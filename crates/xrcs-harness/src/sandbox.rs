@@ -157,11 +157,12 @@ impl AgentWorktreePool {
     pub fn remove_sandbox(&self, agent_id: &str) -> anyhow::Result<()> {
         validate_agent_id(agent_id)?;
         // Drop sandbox StudioEngine first so its dedicated xr-worker terminates cleanly.
-        let _removed = self
-            .sandboxes
-            .lock()
-            .expect("sandboxes mutex")
-            .remove(agent_id);
+        drop(
+            self.sandboxes
+                .lock()
+                .expect("sandboxes mutex")
+                .remove(agent_id),
+        );
         remove_worktree(&self.project_root, agent_id)
     }
 }
