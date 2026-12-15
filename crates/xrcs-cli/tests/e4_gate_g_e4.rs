@@ -48,13 +48,12 @@ fn find_chrome_bin() -> Option<PathBuf> {
 }
 
 fn find_node_bin() -> Option<PathBuf> {
-    if let Ok(out) = Command::new("which").arg("node").output()
-        && out.status.success()
+    if Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
     {
-        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !s.is_empty() {
-            return Some(PathBuf::from(s));
-        }
+        return Some(PathBuf::from("node"));
     }
     for cand in [
         "/usr/bin/node",
