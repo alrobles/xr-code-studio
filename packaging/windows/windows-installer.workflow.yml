@@ -1,0 +1,56 @@
+name: Windows Build & Installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout xr-code-studio
+        uses: actions/checkout@v4
+        with:
+          path: xr-code-studio-devel
+
+      - name: Checkout sibling xr-devel
+        uses: actions/checkout@v4
+        with:
+          repository: alrobles/xr-devel
+          path: xr-devel
+          token: ${{ secrets.GH_REPO_TOKEN || github.token }}
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build and test xr-devel
+        working-directory: xr-devel
+        run: |
+          cargo test --workspace
+          cargo build --release --locked -p xr-cli
+
+      - name: Build and test xr-code-studio
+        working-directory: xr-code-studio-devel
+        run: |
+          cargo test --workspace
+          cargo build --release --locked -p xrcs-cli
+
+      - name: Package Windows ZIP + Inno Setup Installer & verify ADR-003
+        working-directory: xr-code-studio-devel
+        shell: pwsh
+        run: |
+          .\packaging\windows\package-windows.ps1 -XrRepo ..\xr-devel
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xrcs-windows-x64
+          path: |
+            xr-code-studio-devel/dist/*.zip
+            xr-code-studio-devel/dist/*.exe
+            xr-code-studio-devel/dist/SHA256SUMS-windows.txt

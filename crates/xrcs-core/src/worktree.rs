@@ -50,7 +50,7 @@ pub fn validate_agent_id(agent_id: &str) -> anyhow::Result<()> {
 fn git_cmd(cwd: &Path, args: &[&str]) -> anyhow::Result<Output> {
     let mut cmd = Command::new("git");
     cmd.env_clear();
-    for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"] {
+    for key in xr_worker::allowed_worker_env_keys() {
         if let Some(val) = env::var_os(key) {
             cmd.env(key, val);
         }

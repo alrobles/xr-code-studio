@@ -35,6 +35,16 @@ const SAFE_CLI_ENV_VARS: &[&str] = &[
     "XDG_STATE_HOME",
     "DBUS_SESSION_BUS_ADDRESS",
     "SSH_CONNECTION",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "WINDIR",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "TEMP",
+    "TMP",
+    "PATHEXT",
+    "COMSPEC",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

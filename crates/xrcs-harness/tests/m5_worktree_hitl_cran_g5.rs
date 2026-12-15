@@ -3,7 +3,6 @@
 //! side-by-side multi-file refactoring, and `R CMD check --as-cran` with 0 errors/warnings.
 
 use std::fs;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use xr_mcp::pkg_check::check_package_dir;
@@ -37,14 +36,8 @@ fn m5_offline_cas_materialization_and_multifile_check() {
     .unwrap();
 
     let tgz = tmp.path().join("helperpkg_0.1.0.tar.gz");
-    let tar = Command::new("tar")
-        .current_dir(&dep_src)
-        .args(["-czf"])
-        .arg(&tgz)
-        .arg("helperpkg")
-        .output()
-        .unwrap();
-    assert!(tar.status.success());
+    let (_, _, tgz_bytes) = xr_pkg::build_dual_xran_tarball(&dep_src.join("helperpkg")).unwrap();
+    fs::write(&tgz, tgz_bytes).unwrap();
     let entry = cas
         .ingest_tarball_file("helperpkg", "0.1.0", &tgz, "noarch")
         .unwrap();

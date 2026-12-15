@@ -164,8 +164,8 @@ pub fn build_cran_package(root: &Path, build_tarball: bool) -> anyhow::Result<Pa
     let _ = ensure_exported_rd_stubs(&cran_out)?;
 
     let tarball_path = if build_tarball {
-        let r_bin = find_r_bin()
-            .context("R binary not found on PATH; cannot run out-of-process R CMD build")?;
+        let r_bin = xr_worker::find_r_bin()
+            .context("R binary not found; cannot run out-of-process R CMD build")?;
         let tarball_dir = root.join("dist-tarball");
         if tarball_dir.exists() {
             fs::remove_dir_all(&tarball_dir)?;
@@ -173,7 +173,7 @@ pub fn build_cran_package(root: &Path, build_tarball: bool) -> anyhow::Result<Pa
         fs::create_dir_all(&tarball_dir)?;
         let mut cmd = Command::new(r_bin);
         cmd.env_clear();
-        for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"] {
+        for key in xr_worker::allowed_worker_env_keys() {
             if let Some(val) = env::var_os(key) {
                 cmd.env(key, val);
             }
@@ -219,17 +219,6 @@ pub fn build_cran_package(root: &Path, build_tarball: bool) -> anyhow::Result<Pa
         tarball_path,
         diagnostics_count,
     })
-}
-
-fn find_r_bin() -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        let candidate = dir.join("R");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
 }
 
 pub fn ensure_exported_rd_stubs(cran_out: &Path) -> anyhow::Result<usize> {
@@ -346,7 +335,7 @@ pub fn run_cran_check_gate(root: &Path) -> anyhow::Result<CranCheckReport> {
     let tarball_bytes = fs::read(&tarball_path)?;
     let tarball_sha256 = hex::encode(Sha256::digest(&tarball_bytes));
 
-    let r_bin = find_r_bin().context("R binary not found on PATH; cannot run R CMD check")?;
+    let r_bin = xr_worker::find_r_bin().context("R binary not found; cannot run R CMD check")?;
     let check_dir = root.join("dist-cran-check");
     if check_dir.exists() {
         fs::remove_dir_all(&check_dir)?;
@@ -355,7 +344,7 @@ pub fn run_cran_check_gate(root: &Path) -> anyhow::Result<CranCheckReport> {
 
     let mut cmd = Command::new(r_bin);
     cmd.env_clear();
-    for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"] {
+    for key in xr_worker::allowed_worker_env_keys() {
         if let Some(val) = env::var_os(key) {
             cmd.env(key, val);
         }

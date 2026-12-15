@@ -104,7 +104,7 @@ pub fn transcribe_push_to_talk(req: &SttRequest) -> anyhow::Result<SttReceipt> {
 
     let mut cmd = std::process::Command::new("curl");
     cmd.env_clear();
-    for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"] {
+    for key in xr_worker::allowed_worker_env_keys() {
         if let Some(val) = std::env::var_os(key) {
             cmd.env(key, val);
         }

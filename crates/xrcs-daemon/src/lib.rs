@@ -9,8 +9,6 @@ pub mod ui_m5_js;
 pub mod ui_script;
 pub mod ui_style;
 
-use std::fs::File;
-use std::io::Read;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -229,8 +227,8 @@ pub async fn serve_localhost(engine: StudioEngine, port: u16) -> anyhow::Result<
 
 fn generate_session_token() -> anyhow::Result<String> {
     let mut entropy = [0_u8; 32];
-    let mut f = File::open("/dev/urandom")?;
-    f.read_exact(&mut entropy)?;
+    getrandom::getrandom(&mut entropy)
+        .map_err(|e| anyhow::anyhow!("OS CSPRNG getrandom failed: {e}"))?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
@@ -645,5 +643,20 @@ async fn repl_handler(
         }
         Ok(entry) => (StatusCode::BAD_REQUEST, entry.result_summary).into_response(),
         Err(err) => (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_unique_256bit_hex_session_tokens_cross_platform() {
+        let t1 = generate_session_token().expect("first CSPRNG token");
+        let t2 = generate_session_token().expect("second CSPRNG token");
+        assert_eq!(t1.len(), 64);
+        assert_eq!(t2.len(), 64);
+        assert_ne!(t1, t2);
+        assert!(t1.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 }

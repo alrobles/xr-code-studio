@@ -31,6 +31,7 @@ enum ShellMode {
     ChromelessApp,
     FirefoxWindow,
     XdgOpen,
+    WindowsStart,
     HeadlessProbe,
 }
 
@@ -40,6 +41,7 @@ impl ShellMode {
             Self::ChromelessApp => "chromeless-app",
             Self::FirefoxWindow => "firefox-window",
             Self::XdgOpen => "xdg-open",
+            Self::WindowsStart => "windows-start",
             Self::HeadlessProbe => "headless-probe",
         }
     }
@@ -68,10 +70,7 @@ pub fn run_desktop(args: DesktopArgs) -> anyhow::Result<()> {
     }
 
     let engine = StudioEngine::open_or_init_interactive(&args.project)?;
-    let profile_dir = engine
-        .project_root
-        .join(".xr-harness")
-        .join("desktop-profile");
+    let profile_dir = resolve_browser_profile_dir(&engine.project_root);
     let (shell_mode, launcher_bin) = detect_launcher();
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -98,16 +97,58 @@ pub fn run_desktop(args: DesktopArgs) -> anyhow::Result<()> {
 
     let bin = launcher_bin.context("no desktop browser launcher found on PATH")?;
     let mut cmd = build_launcher_command(shell_mode, &bin, &url, &profile_dir)?;
+    let launched_at = std::time::Instant::now();
     let mut child = cmd
         .spawn()
         .with_context(|| format!("failed to launch desktop shell via {}", bin.display()))?;
     println!("xr-code-studio Desktop Shell running at {url}");
     let _ = child.wait();
+    if should_hold_server_until_ctrl_c(shell_mode, launched_at.elapsed()) {
+        println!("Desktop browser delegated; keeping localhost server alive at {url} (Ctrl+C to stop)");
+        let _ = rt.block_on(tokio::signal::ctrl_c());
+    }
     server_handle.abort();
     Ok(())
 }
 
+fn should_hold_server_until_ctrl_c(mode: ShellMode, child_lifetime: std::time::Duration) -> bool {
+    matches!(mode, ShellMode::WindowsStart | ShellMode::XdgOpen)
+        || child_lifetime < std::time::Duration::from_secs(3)
+}
+
+fn resolve_browser_profile_dir(project_root: &Path) -> PathBuf {
+    if cfg!(windows)
+        && let Some(local) = env::var_os("LOCALAPPDATA")
+        && !local.is_empty()
+    {
+        return PathBuf::from(local)
+            .join("xrcs")
+            .join("profiles")
+            .join("default");
+    }
+    project_root.join(".xr-harness").join("desktop-profile")
+}
+
 fn write_desktop_entry(desktop_dir: Option<&Path>) -> anyhow::Result<PathBuf> {
+    if cfg!(windows) {
+        let dir = match desktop_dir {
+            Some(d) => d.to_path_buf(),
+            None => env::var_os("APPDATA")
+                .map(|a| {
+                    PathBuf::from(a)
+                        .join("Microsoft")
+                        .join("Windows")
+                        .join("Start Menu")
+                        .join("Programs")
+                })
+                .context("cannot determine Windows Start Menu directory; pass --desktop-dir")?,
+        };
+        fs::create_dir_all(&dir)?;
+        let path = dir.join("xrcs-desktop.cmd");
+        fs::write(&path, "@echo off\r\nstart \"\" \"%~dp0xrcs.exe\" desktop %*\r\n")?;
+        return Ok(path);
+    }
+
     let dir = match desktop_dir {
         Some(d) => d.to_path_buf(),
         None => {
@@ -136,24 +177,70 @@ fn write_desktop_entry(desktop_dir: Option<&Path>) -> anyhow::Result<PathBuf> {
 }
 
 fn detect_launcher() -> (ShellMode, Option<PathBuf>) {
-    for name in [
-        "google-chrome",
-        "chromium",
-        "chromium-browser",
-        "brave-browser",
-        "microsoft-edge",
-    ] {
+    let chromeless_names: &[&str] = if cfg!(windows) {
+        &["msedge.exe", "chrome.exe", "brave.exe"]
+    } else {
+        &[
+            "google-chrome",
+            "chromium",
+            "chromium-browser",
+            "brave-browser",
+            "microsoft-edge",
+        ]
+    };
+    for name in chromeless_names {
         if let Some(p) = find_on_path(name) {
             return (ShellMode::ChromelessApp, Some(p));
         }
     }
-    if let Some(p) = find_on_path("firefox") {
+    if cfg!(windows) {
+        let mut roots = Vec::new();
+        for key in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+            if let Some(val) = env::var_os(key) {
+                roots.push(PathBuf::from(val));
+            }
+        }
+        if let Some(p) = find_windows_browser_in_roots(&roots) {
+            return (ShellMode::ChromelessApp, Some(p));
+        }
+        if let Some(cmd) = find_on_path("cmd.exe") {
+            return (ShellMode::WindowsStart, Some(cmd));
+        }
+    }
+    let ff_name = if cfg!(windows) { "firefox.exe" } else { "firefox" };
+    if let Some(p) = find_on_path(ff_name) {
         return (ShellMode::FirefoxWindow, Some(p));
     }
     if let Some(p) = find_on_path("xdg-open") {
         return (ShellMode::XdgOpen, Some(p));
     }
     (ShellMode::HeadlessProbe, None)
+}
+
+fn find_windows_browser_in_roots(roots: &[PathBuf]) -> Option<PathBuf> {
+    let rels = [
+        Path::new("Microsoft")
+            .join("Edge")
+            .join("Application")
+            .join("msedge.exe"),
+        Path::new("Google")
+            .join("Chrome")
+            .join("Application")
+            .join("chrome.exe"),
+        Path::new("BraveSoftware")
+            .join("Brave-Browser")
+            .join("Application")
+            .join("brave.exe"),
+    ];
+    for root in roots {
+        for rel in &rels {
+            let cand = root.join(rel);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
 }
 
 fn find_on_path(bin: &str) -> Option<PathBuf> {
@@ -184,6 +271,16 @@ fn build_launcher_command(
         "PATH",
         "XAUTHORITY",
         "LANG",
+        "SystemRoot",
+        "SYSTEMROOT",
+        "WINDIR",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "APPDATA",
+        "TEMP",
+        "TMP",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
     ] {
         if let Some(val) = env::var_os(key) {
             cmd.env(key, val);
@@ -205,6 +302,9 @@ fn build_launcher_command(
         ShellMode::FirefoxWindow => {
             cmd.arg("--new-window").arg(url);
         }
+        ShellMode::WindowsStart => {
+            cmd.args(["/C", "start", "", url]);
+        }
         ShellMode::XdgOpen | ShellMode::HeadlessProbe => {
             cmd.arg(url);
         }
@@ -223,4 +323,44 @@ fn probe_loopback_http(addr: std::net::SocketAddr) -> anyhow::Result<String> {
     let n = stream.read(&mut buf)?;
     let resp = String::from_utf8_lossy(&buf[..n]);
     Ok(resp.lines().next().unwrap_or("").trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_windows_edge_under_spanish_utf8_profile_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Usuarios").join("María José").join("AppData");
+        let edge = root
+            .join("Microsoft")
+            .join("Edge")
+            .join("Application")
+            .join("msedge.exe");
+        fs::create_dir_all(edge.parent().unwrap()).unwrap();
+        fs::write(&edge, b"stub").unwrap();
+        let found = find_windows_browser_in_roots(&[root]).unwrap();
+        assert_eq!(found, edge);
+    }
+
+    #[test]
+    fn holds_server_alive_for_fire_and_forget_or_fast_handoff_launchers() {
+        assert!(should_hold_server_until_ctrl_c(
+            ShellMode::WindowsStart,
+            std::time::Duration::from_secs(30)
+        ));
+        assert!(should_hold_server_until_ctrl_c(
+            ShellMode::XdgOpen,
+            std::time::Duration::from_secs(30)
+        ));
+        assert!(should_hold_server_until_ctrl_c(
+            ShellMode::ChromelessApp,
+            std::time::Duration::from_millis(150)
+        ));
+        assert!(!should_hold_server_until_ctrl_c(
+            ShellMode::ChromelessApp,
+            std::time::Duration::from_secs(30)
+        ));
+    }
 }

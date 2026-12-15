@@ -13,7 +13,7 @@ members = [
 version = "0.1.0"
 authors = ["alrobles Factory"]
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.96"
 license = "MIT"
 repository = "https://github.com/alrobles/xr-code-studio"
 
@@ -23,22 +23,23 @@ xrcs-core = { path = "./crates/xrcs-core" }
 xrcs-harness = { path = "./crates/xrcs-harness" }
 xrcs-tui = { path = "./crates/xrcs-tui" }
 xrcs-daemon = { path = "./crates/xrcs-daemon" }
-strands = { git = "https://github.com/alrobles/harness-sdk", rev = "cfe77adefa02928cffbfaba69e4ba4e1173c8e0e", default-features = false, features = ["openai", "anthropic"] }
+strands = { git = "https://github.com/alrobles/harness-sdk.git", rev = "cfe77adefa02928cffbfaba69e4ba4e1173c8e0e", default-features = false, features = ["openai", "anthropic"] }
 
-# Upstream MIT static compiler crates from alrobles/xr-devel (0% libR)
-xr-syntax = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
-xr-diagnostic = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
-xr-hir = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
-xr-types = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
-xr-transpile = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
-xr-pkg = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
-xr-mcp = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
-xr-worker = { git = "https://github.com/alrobles/xr", tag = "v0.1.0" }
+# Upstream MIT static compiler crates from alrobles/xr (0% libR)
+xr-syntax = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
+xr-diagnostic = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
+xr-hir = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
+xr-types = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
+xr-transpile = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
+xr-pkg = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
+xr-mcp = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
+xr-worker = { git = "https://github.com/alrobles/xr.git", rev = "83c65dce14fb16a4e7997f9b2bd0c42afa469f52" }
 
 anyhow = "1.0.104"
 axum = "0.8"
 clap = { version = "4.5.20", features = ["derive"] }
 crossterm = "0.29"
+getrandom = "0.2"
 ratatui = "0.30"
 serde = { version = "1.0.215", features = ["derive"] }
 serde_json = "1.0.132"

@@ -134,7 +134,7 @@ fn m6_desktop_shell_dry_run_and_desktop_entry_installation() {
         .expect("repo root")
         .join("target")
         .join("debug")
-        .join("xrcs");
+        .join(if cfg!(windows) { "xrcs.exe" } else { "xrcs" });
     if !xrcs_bin.is_file() {
         return;
     }
@@ -172,5 +172,9 @@ fn m6_desktop_shell_dry_run_and_desktop_entry_installation() {
     assert_eq!(parsed["ok"], true);
     assert_eq!(parsed["deny_toml_compliant"], true);
     assert_eq!(parsed["zero_libr"], true);
-    assert!(desktop_dir.join("xrcs.desktop").is_file());
+    if cfg!(windows) {
+        assert!(desktop_dir.join("xrcs-desktop.cmd").is_file());
+    } else {
+        assert!(desktop_dir.join("xrcs.desktop").is_file());
+    }
 }
