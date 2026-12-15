@@ -5,7 +5,7 @@ use crate::ui_script::UI_JS;
 use crate::ui_style::UI_CSS;
 
 #[must_use]
-pub fn render_index_html(session_token: &str) -> String {
+pub fn render_index_html() -> String {
     let combined_js = format!(
         "(() => {{\n{}\n{}\n{}\n}})();",
         crate::ui_editor_js::UI_EDITOR_JS,
@@ -15,7 +15,6 @@ pub fn render_index_html(session_token: &str) -> String {
     INDEX_TEMPLATE
         .replace("__UI_CSS__", UI_CSS)
         .replace("__UI_JS__", &combined_js)
-        .replace("__XRCS_TOKEN__", session_token)
 }
 
 const INDEX_TEMPLATE: &str = r#"<!doctype html>
@@ -78,11 +77,8 @@ const INDEX_TEMPLATE: &str = r#"<!doctype html>
       <div id="bufferTabs" class="buf-tabs"></div>
       <div id="statusMsg" class="sub">Ctrl+Enter: line · Ctrl+Shift+Enter: Source · Alt+-: &lt;- · Alt+Shift+M: |&gt;</div>
       <div class="code-shell">
-        <div id="lineGutter" class="line-gutter" aria-hidden="true">1</div>
-        <div class="code-stage">
-          <pre id="editorHighlight" class="code-layer code-hl" aria-hidden="true"></pre>
-          <textarea id="editor" class="code-layer code-input" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
-        </div>
+        <div id="cm6Mount" class="cm6-host"></div>
+        <textarea id="editor" class="hidden" aria-hidden="true"></textarea>
       </div>
       <div>
         <div class="sub" data-i18n="diags_label" style="margin-bottom:4px;">Static diagnostics (<code>xr.diagnostic.v1</code>)</div>
@@ -214,6 +210,7 @@ const INDEX_TEMPLATE: &str = r#"<!doctype html>
     </section>
   </main>
 
+  <script src="/assets/codemirror6.js"></script>
   <script>__UI_JS__</script>
 </body>
 </html>
@@ -225,9 +222,11 @@ mod tests {
 
     #[test]
     fn renders_english_default_with_selectable_spanish_option() {
-        let html = render_index_html("test-tok");
+        let html = render_index_html();
         assert!(html.contains(r#"<html lang="en">"#));
         assert!(html.contains(r#"<option value="en" selected>EN</option>"#));
         assert!(html.contains(r#"<option value="es">ES</option>"#));
+        assert!(html.contains("/assets/codemirror6.js"));
+        assert!(!html.contains("__XRCS_TOKEN__"));
     }
 }

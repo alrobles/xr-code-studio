@@ -54,19 +54,65 @@ pub struct BufferDescriptor {
     pub rel_path: String,
 }
 
-/// Resolves `--project <dir_or_xrproj>` into `(project_root, optional_xrproj_path)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedProjectTarget {
+    pub project_root: PathBuf,
+    pub explicit_xrproj: Option<PathBuf>,
+    pub explicit_source_file: Option<PathBuf>,
+}
+
+/// Resolves `--project <dir_or_xrproj_or_file>` into `(project_root, optional_xrproj, optional_source_file)`.
 #[must_use]
-pub fn resolve_project_input(input: &Path) -> (PathBuf, Option<PathBuf>) {
+pub fn resolve_project_target(input: &Path) -> ResolvedProjectTarget {
     if input.extension().and_then(|s| s.to_str()) == Some("xrproj") {
         let root = input
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."))
             .to_path_buf();
-        (root, Some(input.to_path_buf()))
-    } else {
-        (input.to_path_buf(), None)
+        return ResolvedProjectTarget {
+            project_root: root,
+            explicit_xrproj: Some(input.to_path_buf()),
+            explicit_source_file: None,
+        };
     }
+    let is_source_ext = matches!(
+        input.extension().and_then(|s| s.to_str()),
+        Some("xr" | "R" | "r")
+    );
+    if input.is_file() || is_source_ext {
+        let parent = input
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let root = if parent
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("r"))
+            && let Some(grand) = parent.parent().filter(|p| !p.as_os_str().is_empty())
+        {
+            grand.to_path_buf()
+        } else {
+            parent.to_path_buf()
+        };
+        return ResolvedProjectTarget {
+            project_root: root,
+            explicit_xrproj: None,
+            explicit_source_file: Some(input.to_path_buf()),
+        };
+    }
+    ResolvedProjectTarget {
+        project_root: input.to_path_buf(),
+        explicit_xrproj: None,
+        explicit_source_file: None,
+    }
+}
+
+/// Resolves `--project <dir_or_xrproj>` into `(project_root, optional_xrproj_path)`.
+#[must_use]
+pub fn resolve_project_input(input: &Path) -> (PathBuf, Option<PathBuf>) {
+    let t = resolve_project_target(input);
+    (t.project_root, t.explicit_xrproj)
 }
 
 pub fn discover_or_init_xrproj(
@@ -200,15 +246,35 @@ pub fn create_next_scratchpad(project_root: &Path) -> anyhow::Result<BufferDescr
 }
 
 pub fn discover_project_xr_rel_paths(project_root: &Path) -> Vec<String> {
-    let r_dir = project_root.join("R");
     let mut out = Vec::new();
+    let r_dir = project_root.join("R");
     if let Ok(entries) = fs::read_dir(&r_dir) {
         for entry in entries.filter_map(Result::ok) {
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("xr")
+            if path.is_file()
+                && matches!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some("xr" | "R" | "r")
+                )
                 && let Some(name) = path.file_name().and_then(|s| s.to_str())
             {
                 out.push(format!("R/{name}"));
+            }
+        }
+    }
+    if out.is_empty()
+        && let Ok(entries) = fs::read_dir(project_root)
+    {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_file()
+                && matches!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some("xr" | "R" | "r")
+                )
+                && let Some(name) = path.file_name().and_then(|s| s.to_str())
+            {
+                out.push(name.to_string());
             }
         }
     }
@@ -362,17 +428,26 @@ fn validate_safe_rel_name(name: &str) -> anyhow::Result<()> {
 
 fn validate_safe_rel_r_path(rel: &str) -> anyhow::Result<()> {
     let p = Path::new(rel);
+    let valid_ext = matches!(
+        p.extension().and_then(|s| s.to_str()),
+        Some("xr" | "R" | "r")
+    );
+    let comps = p.components().count();
+    let in_r_or_top = (comps == 2 && rel.starts_with("R/")) || comps == 1;
     if p.is_absolute()
+        || rel.contains('\\')
         || p.components().any(|c| {
             matches!(
                 c,
                 Component::ParentDir | Component::RootDir | Component::Prefix(_)
             )
         })
-        || !rel.starts_with("R/")
-        || !rel.ends_with(".xr")
+        || !in_r_or_top
+        || !valid_ext
     {
-        bail!("project R path must stay inside R/*.xr without '..' traversal: '{rel}'");
+        bail!(
+            "project source path must stay inside R/*.{{xr,R}} or top-level *.{{xr,R}} without '..': '{rel}'"
+        );
     }
     Ok(())
 }

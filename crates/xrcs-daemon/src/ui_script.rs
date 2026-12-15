@@ -1,7 +1,6 @@
 //! Client-side JavaScript controller for the 4-quadrant `xr-code-studio` Web UI.
 
 pub const UI_JS: &str = r#"
-    const XRCS_TOKEN = "__XRCS_TOKEN__";
     let lastState = null;
     let plotIndex = -1;
     let currentPlotUrl = null;
@@ -35,15 +34,11 @@ pub const UI_JS: &str = r#"
     }
 
     function authHeaders() {
-      const h = {};
-      if (XRCS_TOKEN) h['X-XRCS-Token'] = XRCS_TOKEN;
-      return h;
+      return { 'X-XRCS-Requested-With': 'xrcs-studio' };
     }
 
     function postHeaders() {
-      const h = { 'Content-Type': 'application/json' };
-      if (XRCS_TOKEN) h['X-XRCS-Token'] = XRCS_TOKEN;
-      return h;
+      return { 'Content-Type': 'application/json', 'X-XRCS-Requested-With': 'xrcs-studio' };
     }
 
     function switchTab(name) {
@@ -72,7 +67,7 @@ pub const UI_JS: &str = r#"
       const isScratch = (lastState.active_buffer_id || '').startsWith('scratch:');
       document.getElementById('promoteBtn').classList.toggle('hidden', !isScratch);
 
-      const ed = document.getElementById('editor');
+      const ed = getEditorElement();
       if (!editorDirty || lastState.active_buffer_id !== lastActiveBufferId) {
         applyServerEditorSource(lastState.source);
         lastActiveBufferId = lastState.active_buffer_id;
@@ -172,7 +167,7 @@ pub const UI_JS: &str = r#"
 
     async function flushUnsavedEditor() {
       if (!editorDirty) return;
-      const source = document.getElementById('editor').value;
+      const source = getEditorElement().value;
       const res = await fetch('/api/editor/update', {
         method: 'POST', headers: postHeaders(),
         body: JSON.stringify({ source })
@@ -348,7 +343,7 @@ pub const UI_JS: &str = r#"
     }
 
     async function saveEditor() {
-      const source = document.getElementById('editor').value;
+      const source = getEditorElement().value;
       const res = await fetch('/api/editor/update', {
         method: 'POST', headers: postHeaders(),
         body: JSON.stringify({ source })
@@ -365,7 +360,7 @@ pub const UI_JS: &str = r#"
     }
 
     async function formatAndLintEditor() {
-      const source = document.getElementById('editor').value;
+      const source = getEditorElement().value;
       const res = await fetch('/api/editor/format-lint', {
         method: 'POST', headers: postHeaders(),
         body: JSON.stringify({ source })
@@ -565,13 +560,13 @@ pub const UI_JS: &str = r#"
     }
 
     async function sourceActiveBuffer() {
-      const ed = document.getElementById('editor');
+      const ed = getEditorElement();
       const code = ed.value.trim();
       if (code) await runReplQuick(code);
     }
 
     async function runEditorLineOrSelection() {
-      const ed = document.getElementById('editor');
+      const ed = getEditorElement();
       const start = ed.selectionStart ?? 0;
       const end = ed.selectionEnd ?? 0;
       let snippet = '';
@@ -600,51 +595,10 @@ pub const UI_JS: &str = r#"
       }
     }, true);
 
-    const editorEl = document.getElementById('editor');
+    const cmHostEl = document.getElementById('cm6Mount');
     const replEl = document.getElementById('replInput');
-    editorEl.addEventListener('focus', () => { lastFocusedCodeEl = editorEl; });
-    editorEl.addEventListener('input', () => { editorDirty = true; syncEditorHighlight(); });
-    editorEl.addEventListener('scroll', () => {
-      const hl = document.getElementById('editorHighlight');
-      const gutter = document.getElementById('lineGutter');
-      if (hl) { hl.scrollTop = editorEl.scrollTop; hl.scrollLeft = editorEl.scrollLeft; }
-      if (gutter) gutter.scrollTop = editorEl.scrollTop;
-    });
+    if (cmHostEl) cmHostEl.addEventListener('focusin', () => { lastFocusedCodeEl = getEditorElement(); });
     replEl.addEventListener('focus', () => { lastFocusedCodeEl = replEl; });
-
-    editorEl.addEventListener('keydown', (e) => {
-      if (handleRStudioShortcuts(e, editorEl)) return;
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Enter') {
-        e.preventDefault(); sourceActiveBuffer(); return;
-      }
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'Enter') {
-        e.preventDefault(); runEditorLineOrSelection(); return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === 'KeyI' || e.key === 'I')) {
-        e.preventDefault(); insertCellDivider(); return;
-      }
-      if ((e.ctrlKey || e.metaKey) && (e.key === '/' || (e.shiftKey && (e.code === 'KeyC' || e.key === 'C')))) {
-        e.preventDefault(); toggleLineComment(); return;
-      }
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'l' || e.key === 'L')) {
-        e.preventDefault(); clearConsole(); return;
-      }
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
-        e.preventDefault(); saveEditor(); return;
-      }
-      if (e.altKey && e.shiftKey && (e.code === 'KeyF' || e.key === 'f' || e.key === 'F')) {
-        e.preventDefault(); formatAndLintEditor(); return;
-      }
-      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        const s = editorEl.selectionStart ?? 0;
-        const end = editorEl.selectionEnd ?? 0;
-        editorEl.value = editorEl.value.slice(0, s) + '  ' + editorEl.value.slice(end);
-        editorEl.setSelectionRange(s + 2, s + 2);
-        editorDirty = true;
-        syncEditorHighlight();
-      }
-    });
 
     replEl.addEventListener('keydown', (e) => {
       if (handleRStudioShortcuts(e, replEl)) return;
@@ -728,6 +682,7 @@ pub const UI_JS: &str = r#"
       handleProvenance,
     });
     const savedFont = window.localStorage ? window.localStorage.getItem('xrcs_code_font_px') : null;
+    initCodeMirror6();
     applyFontSize(savedFont || 16);
     refresh();
 "#;

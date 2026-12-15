@@ -1,26 +1,27 @@
 //! Localhost-only `axum` HTTP daemon (`127.0.0.1`) for `xr-code-studio`, backed
 //! by `StudioHarness` (`strands-rs`) and the SHA-256 `ScientificAuditLedger`.
 
+pub mod auth;
 pub mod routes_m4;
 pub mod routes_m5;
+pub mod ui_cm6;
 pub mod ui_editor_js;
 pub mod ui_html;
 pub mod ui_m5_js;
 pub mod ui_script;
 pub mod ui_style;
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use xrcs_core::StudioEngine;
 use xrcs_core::intent::plan_intent;
@@ -28,6 +29,12 @@ use xrcs_harness::StudioHarness;
 use xrcs_harness::sandbox::AgentWorktreePool;
 use xrcs_protocol::{
     AiProviderProfile, ComponentId, ExecutionReceipt, IntentModality, IntentRequest,
+};
+
+pub(crate) use auth::{check_authenticated_get, check_mutating_request};
+use auth::{
+    check_loopback_host, constant_time_eq, generate_session_token, has_valid_session_auth,
+    write_daemon_auth_file,
 };
 
 pub type SharedEngine = Arc<Mutex<StudioEngine>>;
@@ -77,6 +84,7 @@ pub struct DaemonState {
     pub harness: Arc<StudioHarness>,
     pub worktrees: Arc<AgentWorktreePool>,
     pub session_token: Option<String>,
+    pub bootstrap_ticket: Arc<Mutex<Option<String>>>,
 }
 
 fn new_worktree_pool(harness: &StudioHarness) -> Arc<AgentWorktreePool> {
@@ -95,12 +103,17 @@ pub fn build_router_with_harness(harness: Arc<StudioHarness>) -> Router {
         harness,
         worktrees,
         session_token: None,
+        bootstrap_ticket: Arc::new(Mutex::new(None)),
     })
 }
 
 fn build_router_inner(state: DaemonState) -> Router {
     Router::new()
         .route("/", get(index_handler))
+        .route(
+            "/assets/codemirror6.js",
+            get(ui_cm6::codemirror6_asset_handler),
+        )
         .route("/api/state", get(state_handler))
         .route("/api/audit", get(audit_handler))
         .route("/api/bind-ai", post(bind_ai_handler))
@@ -169,195 +182,134 @@ pub fn build_router(engine: SharedEngine) -> Router {
 
 /// Builds a router protected by an explicit session token (for security/auth tests).
 pub fn build_router_with_token(engine: SharedEngine, token: impl Into<String>) -> Router {
+    build_router_with_token_and_ticket(engine, token, None::<String>)
+}
+
+/// Builds a token-protected router with an optional one-time `?ticket=` bootstrapper.
+pub fn build_router_with_token_and_ticket(
+    engine: SharedEngine,
+    token: impl Into<String>,
+    ticket: Option<impl Into<String>>,
+) -> Router {
     let harness = Arc::new(StudioHarness::new(engine, "web-studio-session"));
     let worktrees = new_worktree_pool(&harness);
     build_router_inner(DaemonState {
         harness,
         worktrees,
         session_token: Some(token.into()),
+        bootstrap_ticket: Arc::new(Mutex::new(ticket.map(Into::into))),
     })
 }
 
 pub async fn bind_localhost_server(
     engine: StudioEngine,
     port: u16,
-) -> anyhow::Result<(SocketAddr, tokio::task::JoinHandle<anyhow::Result<()>>)> {
+) -> anyhow::Result<(
+    SocketAddr,
+    String,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+)> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = TcpListener::bind(addr).await?;
     let local_addr = listener.local_addr()?;
+    let proj_root = engine.project_root.clone();
     let harness = Arc::new(StudioHarness::new(
         Arc::new(Mutex::new(engine)),
         "web-studio-session",
     ));
     let token = generate_session_token()?;
+    let ticket = generate_session_token()?;
+    let url = format!("http://{local_addr}/");
+    write_daemon_auth_file(&proj_root, &url, &ticket, &token)?;
     let worktrees = new_worktree_pool(&harness);
     let router = build_router_inner(DaemonState {
         harness,
         worktrees,
         session_token: Some(token),
+        bootstrap_ticket: Arc::new(Mutex::new(Some(ticket.clone()))),
     });
     let handle = tokio::spawn(async move {
         axum::serve(listener, router).await?;
         Ok(())
     });
-    Ok((local_addr, handle))
+    Ok((local_addr, ticket, handle))
 }
 
 /// Serves `xr-code-studio` strictly on `127.0.0.1:<port>` (never `0.0.0.0`)
-/// with a per-daemon CSPRNG `X-XRCS-Token` and strict loopback `Origin`/`Host` guard.
+/// with a per-daemon CSPRNG `HttpOnly` session cookie + one-time bootstrap ticket.
 pub async fn serve_localhost(engine: StudioEngine, port: u16) -> anyhow::Result<()> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = TcpListener::bind(addr).await?;
     let local_addr = listener.local_addr()?;
-    println!("xr-code-studio Web Studio listening on http://{local_addr}");
+    let proj_root = engine.project_root.clone();
     let harness = Arc::new(StudioHarness::new(
         Arc::new(Mutex::new(engine)),
         "web-studio-session",
     ));
     let token = generate_session_token()?;
+    let ticket = generate_session_token()?;
+    let url = format!("http://{local_addr}/");
+    write_daemon_auth_file(&proj_root, &url, &ticket, &token)?;
+    println!("xr-code-studio Web Studio listening on {url}?ticket={ticket}");
     let worktrees = new_worktree_pool(&harness);
     let router = build_router_inner(DaemonState {
         harness,
         worktrees,
         session_token: Some(token),
+        bootstrap_ticket: Arc::new(Mutex::new(Some(ticket))),
     });
     axum::serve(listener, router).await?;
     Ok(())
 }
 
-fn generate_session_token() -> anyhow::Result<String> {
-    let mut entropy = [0_u8; 32];
-    getrandom::getrandom(&mut entropy)
-        .map_err(|e| anyhow::anyhow!("OS CSPRNG getrandom failed: {e}"))?;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let mut hasher = Sha256::new();
-    hasher.update(entropy);
-    hasher.update(nanos.to_le_bytes());
-    hasher.update(std::process::id().to_le_bytes());
-    Ok(hex::encode(hasher.finalize()))
-}
-
-fn is_valid_loopback_authority(authority: &str) -> bool {
-    if authority.is_empty()
-        || !authority.is_ascii()
-        || authority.contains('@')
-        || authority.contains('/')
-        || authority.contains('\\')
-    {
-        return false;
-    }
-    if let Some(after_bracket) = authority.strip_prefix("[::1]") {
-        return after_bracket.is_empty()
-            || after_bracket
-                .strip_prefix(':')
-                .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-    }
-    match authority.split_once(':') {
-        Some((host, port)) => {
-            matches!(host, "127.0.0.1" | "localhost")
-                && !port.is_empty()
-                && port.bytes().all(|b| b.is_ascii_digit())
-        }
-        None => matches!(authority, "127.0.0.1" | "localhost"),
-    }
-}
-
-fn check_loopback_host(headers: &HeaderMap) -> Result<(), (StatusCode, String)> {
-    let Some(raw) = headers.get("host") else {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "missing Host header (fail-closed loopback policy)".to_string(),
-        ));
-    };
-    let Ok(host_hdr) = raw.to_str() else {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "blocked non-UTF8 Host header".to_string(),
-        ));
-    };
-    if !is_valid_loopback_authority(host_hdr) {
-        return Err((
-            StatusCode::FORBIDDEN,
-            format!("blocked non-loopback Host header '{host_hdr}'"),
-        ));
-    }
-    Ok(())
-}
-
-fn check_local_origin(headers: &HeaderMap) -> Result<(), (StatusCode, String)> {
-    check_loopback_host(headers)?;
-    if let Some(origin_hdr) = headers.get("origin") {
-        let Ok(origin) = origin_hdr.to_str() else {
-            return Err((
-                StatusCode::FORBIDDEN,
-                "blocked non-UTF8 Origin header".to_string(),
-            ));
-        };
-        if !is_exact_loopback_origin(origin) {
-            return Err((
-                StatusCode::FORBIDDEN,
-                format!("blocked non-local Origin header '{origin}' (anti-CSWSH)"),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn is_exact_loopback_origin(origin: &str) -> bool {
-    let Some(rest) = origin.strip_prefix("http://") else {
-        return false;
-    };
-    is_valid_loopback_authority(rest)
-}
-
-fn check_authenticated_get(
-    headers: &HeaderMap,
-    expected_token: Option<&str>,
-) -> Result<(), (StatusCode, String)> {
-    check_local_origin(headers)?;
-    if let Some(tok) = expected_token {
-        let provided = headers
-            .get("x-xrcs-token")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if provided != tok {
-            return Err((
-                StatusCode::FORBIDDEN,
-                "missing or invalid X-XRCS-Token header".to_string(),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn check_mutating_request(
-    headers: &HeaderMap,
-    expected_token: Option<&str>,
-) -> Result<(), (StatusCode, String)> {
-    check_local_origin(headers)?;
-    if let Some(tok) = expected_token {
-        let provided = headers
-            .get("x-xrcs-token")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if provided != tok {
-            return Err((
-                StatusCode::FORBIDDEN,
-                "missing or invalid X-XRCS-Token header".to_string(),
-            ));
-        }
-    }
-    Ok(())
-}
-
-async fn index_handler(State(state): State<DaemonState>, headers: HeaderMap) -> impl IntoResponse {
+async fn index_handler(
+    State(state): State<DaemonState>,
+    Query(query): Query<BTreeMap<String, String>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     if let Err(e) = check_loopback_host(&headers) {
         return e.into_response();
     }
-    let token = state.session_token.as_deref().unwrap_or("");
-    Html(ui_html::render_index_html(token)).into_response()
+    let Some(ref expected_tok) = state.session_token else {
+        return Html(ui_html::render_index_html()).into_response();
+    };
+    if has_valid_session_auth(&headers, expected_tok) {
+        return (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+            Html(ui_html::render_index_html()),
+        )
+            .into_response();
+    }
+    if let Some(provided_ticket) = query.get("ticket") {
+        let mut guard = state
+            .bootstrap_ticket
+            .lock()
+            .expect("bootstrap_ticket mutex");
+        if let Some(expected_ticket) = guard.as_deref()
+            && constant_time_eq(provided_ticket.as_bytes(), expected_ticket.as_bytes())
+        {
+            *guard = None;
+            let cookie_val =
+                format!("xrcs_session={expected_tok}; HttpOnly; SameSite=Strict; Path=/");
+            if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
+                return (
+                    StatusCode::OK,
+                    [
+                        (header::SET_COOKIE, hv),
+                        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                    ],
+                    Html(ui_html::render_index_html()),
+                )
+                    .into_response();
+            }
+        }
+    }
+    (
+        StatusCode::FORBIDDEN,
+        "missing valid session cookie or one-time bootstrap ticket",
+    )
+        .into_response()
 }
 
 async fn state_handler(State(state): State<DaemonState>, headers: HeaderMap) -> impl IntoResponse {

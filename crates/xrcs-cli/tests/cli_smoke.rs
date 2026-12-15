@@ -178,11 +178,9 @@ async fn localhost_daemon_serves_state_and_blocks_nonlocal_origin() {
     assert!(html_resp.contains("Alt+-"));
     assert!(html_resp.contains("Alt+Shift+M"));
     assert!(html_resp.contains("KeyM"));
-    assert!(html_resp.contains("editorHighlight"));
-    assert!(html_resp.contains("highlightXr"));
-    assert!(html_resp.contains("tok-kw"));
-    assert!(html_resp.contains("tok-op"));
-    assert!(html_resp.contains("tok-ty"));
+    assert!(html_resp.contains("cm6Mount"));
+    assert!(html_resp.contains("initCodeMirror6"));
+    assert!(html_resp.contains("/assets/codemirror6.js"));
     assert!(html_resp.contains("bufferTabs"));
     assert!(html_resp.contains("dataTable"));
     assert!(html_resp.contains("clearConsole"));

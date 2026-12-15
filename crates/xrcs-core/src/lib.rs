@@ -40,7 +40,8 @@ use crate::packager::{PackageBuildReport, init_sample_project};
 use crate::plots::{PlotArtifact, ReplEntry, persist_plot_svg};
 use crate::project::{
     BufferDescriptor, XrProjectFile, buffer_disk_path, build_buffer_list, create_next_scratchpad,
-    discover_or_init_xrproj, promote_scratchpad_to_r, resolve_project_input, save_xrproj,
+    discover_or_init_xrproj, discover_project_xr_rel_paths, promote_scratchpad_to_r,
+    resolve_project_target, save_xrproj,
 };
 use crate::provenance::{
     ProvenanceManifestV1, ProvenanceVerification, build_and_export_provenance,
@@ -126,16 +127,23 @@ impl StudioEngine {
     /// defaulting unconfigured components to `AiProviderProfile::default()` unless
     /// `.xr-harness/studio_config.json` already exists.
     pub fn open_or_init(project_input: &Path) -> anyhow::Result<Self> {
-        let (project_root, explicit_xrproj) = resolve_project_input(project_input);
-        if !project_root.exists() || !project_root.join("R").is_dir() {
+        let target = resolve_project_target(project_input);
+        let project_root = target.project_root;
+        let has_existing_sources = target.explicit_source_file.is_some()
+            || !discover_project_xr_rel_paths(&project_root).is_empty();
+        if !project_root.exists() || !has_existing_sources {
             let active_file = init_sample_project(&project_root)?;
             return Self::open_project_with_manifest(
                 &project_root,
-                explicit_xrproj.as_deref(),
+                target.explicit_xrproj.as_deref(),
                 Some(active_file),
             );
         }
-        Self::open_project_with_manifest(&project_root, explicit_xrproj.as_deref(), None)
+        Self::open_project_with_manifest(
+            &project_root,
+            target.explicit_xrproj.as_deref(),
+            target.explicit_source_file,
+        )
     }
 
     /// Interactive entry point for CLI/TUI/Web Studio: auto-detects authenticated
@@ -167,7 +175,17 @@ impl StudioEngine {
     ) -> anyhow::Result<Self> {
         let (xrproj_path, mut xrproj) = discover_or_init_xrproj(project_root, explicit_xrproj)?;
         let buffers = build_buffer_list(project_root, &xrproj.editor_state.open_buffers)?;
-        let active_buffer_id = if explicit_file.is_none()
+        let explicit_rel = explicit_file.as_ref().and_then(|ef| {
+            ef.strip_prefix(project_root)
+                .ok()
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .or_else(|| ef.file_name().and_then(|s| s.to_str()).map(str::to_string))
+        });
+        let active_buffer_id = if let Some(ref rel) = explicit_rel
+            && buffers.iter().any(|b| &b.id == rel)
+        {
+            rel.clone()
+        } else if explicit_file.is_none()
             && buffers
                 .iter()
                 .any(|b| b.id == xrproj.editor_state.active_buffer)

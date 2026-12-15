@@ -74,11 +74,18 @@ pub fn run_desktop(args: DesktopArgs) -> anyhow::Result<()> {
     let (shell_mode, launcher_bin) = detect_launcher();
 
     let rt = tokio::runtime::Runtime::new()?;
-    let (addr, server_handle) = rt.block_on(bind_localhost_server(engine, args.port))?;
+    let (addr, bootstrap_ticket, server_handle) =
+        rt.block_on(bind_localhost_server(engine, args.port))?;
     let url = format!("http://{addr}/");
+    let launch_url = format!("{url}?ticket={bootstrap_ticket}");
 
     if args.dry_run {
-        let status_line = probe_loopback_http(addr)?;
+        let unauth_line = probe_loopback_http(addr, "/")?;
+        anyhow::ensure!(
+            unauth_line.contains("403"),
+            "expected unauthenticated GET / to fail closed with 403, got: {unauth_line}"
+        );
+        let status_line = probe_loopback_http(addr, &format!("/?ticket={bootstrap_ticket}"))?;
         server_handle.abort();
         let payload = json!({
             "ok": status_line.contains("200"),
@@ -96,7 +103,7 @@ pub fn run_desktop(args: DesktopArgs) -> anyhow::Result<()> {
     }
 
     let bin = launcher_bin.context("no desktop browser launcher found on PATH")?;
-    let mut cmd = build_launcher_command(shell_mode, &bin, &url, &profile_dir)?;
+    let mut cmd = build_launcher_command(shell_mode, &bin, &launch_url, &profile_dir)?;
     let launched_at = std::time::Instant::now();
     let mut child = cmd
         .spawn()
@@ -321,14 +328,14 @@ fn build_launcher_command(
     Ok(cmd)
 }
 
-fn probe_loopback_http(addr: std::net::SocketAddr) -> anyhow::Result<String> {
+fn probe_loopback_http(addr: std::net::SocketAddr, path: &str) -> anyhow::Result<String> {
     let mut stream = TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(3))?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
     write!(
         stream,
-        "GET / HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
     )?;
-    let mut buf = [0u8; 256];
+    let mut buf = [0u8; 512];
     let n = stream.read(&mut buf)?;
     let resp = String::from_utf8_lossy(&buf[..n]);
     Ok(resp.lines().next().unwrap_or("").trim().to_string())

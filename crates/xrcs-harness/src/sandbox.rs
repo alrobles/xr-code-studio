@@ -13,8 +13,11 @@ use xrcs_core::worktree::{
 use xrcs_protocol::{ComponentId, IntentModality};
 
 use crate::hitl::HitlApprovalBroker;
-use crate::ledger::ScientificAuditLedger;
+use crate::ledger::{AuditDraft, ScientificAuditLedger};
 use crate::{HarnessTurnReceipt, StudioHarness};
+
+pub const ISOLATION_KIND: &str = "FileWorktreeIsolation";
+pub type FileWorktreeIsolationPool = AgentWorktreePool;
 
 pub struct AgentWorktreePool {
     project_root: PathBuf,
@@ -117,9 +120,61 @@ impl AgentWorktreePool {
     }
 
     pub fn eval_in_sandbox_worker(&self, agent_id: &str, code: &str) -> anyhow::Result<ReplEntry> {
+        let actor = format!("sandbox:{agent_id}");
+        self.shared_hitl.authorize_sync_fail_closed(
+            &actor,
+            &format!("eval_in_sandbox_worker({agent_id}): {code}"),
+        )?;
         let sb = self.get_or_open_sandbox(agent_id)?;
         let mut guard = sb.engine.lock().expect("sandbox engine mutex");
-        guard.eval_repl(code)
+        let res = guard.eval_repl(code);
+        let draft = AuditDraft {
+            session_id: self.session_id.clone(),
+            actor,
+            event_kind: "sandbox_worker_eval".to_string(),
+            component: "harness.sandbox".to_string(),
+            tool_name: "sandbox_worker_eval_repl".to_string(),
+            tool_input: serde_json::json!({ "agent_id": agent_id, "code": code }),
+            ok: res.is_ok(),
+            result_summary: match &res {
+                Ok(_) => format!("Evaluated sandbox REPL in {ISOLATION_KIND} ({agent_id})"),
+                Err(e) => format!("Sandbox REPL failed: {e}"),
+            },
+        };
+        let _ = self.shared_ledger.append(draft, &guard);
+        res
+    }
+
+    pub async fn eval_in_sandbox_worker_async(
+        &self,
+        agent_id: &str,
+        code: &str,
+    ) -> anyhow::Result<ReplEntry> {
+        let actor = format!("sandbox:{agent_id}");
+        self.shared_hitl
+            .authorize_async_fail_closed(
+                &actor,
+                &format!("eval_in_sandbox_worker({agent_id}): {code}"),
+            )
+            .await?;
+        let sb = self.get_or_open_sandbox(agent_id)?;
+        let mut guard = sb.engine.lock().expect("sandbox engine mutex");
+        let res = guard.eval_repl(code);
+        let draft = AuditDraft {
+            session_id: self.session_id.clone(),
+            actor,
+            event_kind: "sandbox_worker_eval".to_string(),
+            component: "harness.sandbox".to_string(),
+            tool_name: "sandbox_worker_eval_repl".to_string(),
+            tool_input: serde_json::json!({ "agent_id": agent_id, "code": code }),
+            ok: res.is_ok(),
+            result_summary: match &res {
+                Ok(_) => format!("Evaluated sandbox REPL in {ISOLATION_KIND} ({agent_id})"),
+                Err(e) => format!("Sandbox REPL failed: {e}"),
+            },
+        };
+        let _ = self.shared_ledger.append(draft, &guard);
+        res
     }
 
     pub fn diff_sandbox(&self, agent_id: &str) -> anyhow::Result<WorktreeDiffReport> {

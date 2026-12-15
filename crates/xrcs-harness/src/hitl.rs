@@ -123,6 +123,97 @@ impl HitlApprovalBroker {
         }
     }
 
+    /// Synchronous fail-closed HITL gate for blocking sandbox worker calls.
+    pub fn authorize_sync_fail_closed(&self, actor: &str, prompt: &str) -> anyhow::Result<()> {
+        match self.mode() {
+            HitlMode::Disabled => Ok(()),
+            HitlMode::AutoApproveAudited => {
+                self.seal_decision(actor, prompt, true);
+                Ok(())
+            }
+            mode @ (HitlMode::AutoDenyAudited | HitlMode::WebApprovalQueue | HitlMode::Stdio) => {
+                self.seal_decision(actor, prompt, false);
+                anyhow::bail!(
+                    "HITL fail-closed: synchronous sandbox execution blocked under {:?} mode",
+                    mode
+                );
+            }
+        }
+    }
+
+    /// Asynchronous fail-closed HITL gate supporting `WebApprovalQueue` and `Stdio`.
+    pub async fn authorize_async_fail_closed(
+        &self,
+        actor: &str,
+        prompt: &str,
+    ) -> anyhow::Result<()> {
+        match self.mode() {
+            HitlMode::Disabled => Ok(()),
+            HitlMode::AutoApproveAudited => {
+                self.seal_decision(actor, prompt, true);
+                Ok(())
+            }
+            HitlMode::AutoDenyAudited => {
+                self.seal_decision(actor, prompt, false);
+                anyhow::bail!("HITL fail-closed: denied by AutoDenyAudited")
+            }
+            HitlMode::Stdio => {
+                let prompt_c = prompt.to_string();
+                let approved = tokio::task::spawn_blocking(move || {
+                    use std::io::Write;
+                    eprint!("[HITL] {prompt_c} [y/N]: ");
+                    let _ = std::io::stderr().flush();
+                    let mut line = String::new();
+                    std::io::stdin().read_line(&mut line).is_ok()
+                        && matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+                })
+                .await
+                .unwrap_or(false);
+                self.seal_decision(actor, prompt, approved);
+                anyhow::ensure!(approved, "HITL fail-closed: denied via Stdio");
+                Ok(())
+            }
+            HitlMode::WebApprovalQueue => {
+                let id = format!("hitl-{}", self.next_id.fetch_add(1, Ordering::Relaxed));
+                let (tx, rx) = oneshot::channel::<bool>();
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                {
+                    let mut map = self.pending.lock().expect("hitl pending mutex");
+                    if map.len() >= 64 {
+                        self.seal_decision(actor, prompt, false);
+                        anyhow::bail!("HITL fail-closed: approval queue full");
+                    }
+                    map.insert(
+                        id.clone(),
+                        PendingEntry {
+                            info: PendingHitlPrompt {
+                                id: id.clone(),
+                                prompt: prompt.to_string(),
+                                created_at_ms: ts,
+                            },
+                            tx,
+                        },
+                    );
+                }
+                let approved = tokio::time::timeout(std::time::Duration::from_secs(120), rx)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(false);
+                self.pending.lock().expect("hitl pending mutex").remove(&id);
+                self.seal_decision(actor, prompt, approved);
+                anyhow::ensure!(
+                    approved,
+                    "HITL fail-closed: denied or timed out in WebApprovalQueue"
+                );
+                Ok(())
+            }
+        }
+    }
+
     #[must_use]
     pub fn build_intervention(&self, actor: &str) -> Option<HumanInTheLoop> {
         let mode = self.mode();

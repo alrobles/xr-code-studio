@@ -37,7 +37,10 @@ pub const UI_CSS: &str = r#"
     .buf-tab .x-close:hover { color: var(--err); }
     textarea { width: 100%; flex: 1; min-height: 240px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.5; }
     .code-shell { display: flex; flex: 1; min-height: 280px; background: #091015; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-    .line-gutter { min-width: 48px; width: auto; padding: 10px 8px; background: #0b1319; border-right: 1px solid var(--border); color: #4b6175; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--code-font); line-height: var(--code-lh); text-align: right; user-select: none; overflow: hidden; white-space: pre; }
+    .code-shell { display: flex; flex: 1; min-height: 280px; border: 1px solid var(--border); border-radius: 6px; background: #091015; overflow: hidden; }
+    .cm6-host { flex: 1; min-height: 280px; height: 100%; overflow: auto; }
+    .cm6-host .cm-editor { height: 100%; min-height: 280px; background: #091015; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--code-font); line-height: var(--code-lh); }
+    .cm6-host .cm-gutters { background: #0b1319; border-right: 1px solid var(--border); color: #4b6175; }
     .line-gutter .lg-err { color: var(--err); font-weight: 700; }
     .line-gutter .lg-warn { color: var(--warn); font-weight: 700; }
     .code-stage { position: relative; flex: 1; overflow: hidden; min-height: 280px; }

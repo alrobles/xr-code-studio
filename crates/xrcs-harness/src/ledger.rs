@@ -2,9 +2,11 @@
 //! recording every human and AI tool call side-by-side with code, `xr.lock`, and
 //! diagnostic state hashes.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
@@ -53,16 +55,29 @@ pub struct AuditVerificationReport {
     pub error: Option<String>,
 }
 
+static LEDGER_LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+
+fn process_lock_for(path: &Path) -> Arc<Mutex<()>> {
+    let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let map = LEDGER_LOCKS.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut guard = map.lock().expect("ledger lock registry");
+    Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
+}
+
 #[derive(Debug, Clone)]
 pub struct ScientificAuditLedger {
     ledger_path: PathBuf,
+    write_lock: Arc<Mutex<()>>,
 }
 
 impl ScientificAuditLedger {
     #[must_use]
     pub fn new(project_root: &Path) -> Self {
+        let ledger_path = project_root.join(".xr-harness").join("audit_ledger.jsonl");
+        let write_lock = process_lock_for(&ledger_path);
         Self {
-            ledger_path: project_root.join(".xr-harness").join("audit_ledger.jsonl"),
+            ledger_path,
+            write_lock,
         }
     }
 
@@ -81,6 +96,19 @@ impl ScientificAuditLedger {
         if let Some(parent) = self.ledger_path.parent() {
             fs::create_dir_all(parent)?;
         }
+
+        let _mem_guard = self.write_lock.lock().expect("ledger mutex");
+        let lock_path = self.ledger_path.with_extension("jsonl.lock");
+        let lock_file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .with_context(|| format!("failed to open lock {}", lock_path.display()))?;
+        lock_file
+            .lock()
+            .with_context(|| format!("failed to lock {}", lock_path.display()))?;
 
         let existing = self.read_entries()?;
         let (seq, prev_sha256) = match existing.last() {
