@@ -263,11 +263,19 @@ fn invoke_cli_turn(
     allowed_tools: &[String],
 ) -> Result<(CliTurnEnvelope, Option<Usage>), String> {
     let bin_path = resolve_cli_bin(engine)?;
-    let ws_dir = env::temp_dir().join("xrcs-cli-bridge-ws");
-    let _ = fs::create_dir_all(&ws_dir);
+    let ws_dir = tempfile::Builder::new()
+        .prefix("xrcs-cli-bridge-")
+        .tempdir()
+        .map_err(|e| format!("failed to create cli bridge tempdir: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(ws_dir.path(), fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("failed to chmod 0700 cli bridge tempdir: {e}"))?;
+    }
 
     let mut cmd = Command::new(&bin_path);
-    cmd.current_dir(&ws_dir);
+    cmd.current_dir(ws_dir.path());
     cmd.env_clear();
     for key in SAFE_CLI_ENV_VARS {
         if let Some(val) = env::var_os(key) {
@@ -289,8 +297,6 @@ fn invoke_cli_turn(
         }
         CliEngine::Devin => {
             cmd.args([
-                "--respect-workspace-trust",
-                "false",
                 "--permission-mode",
                 "normal",
                 "--verbosity",

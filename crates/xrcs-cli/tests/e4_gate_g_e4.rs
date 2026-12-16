@@ -34,10 +34,22 @@ async fn send_http(addr: std::net::SocketAddr, raw: &str) -> String {
 }
 
 fn find_chrome_bin() -> Option<PathBuf> {
+    if let Ok(env_bin) = std::env::var("CHROME_BIN") {
+        let p = PathBuf::from(env_bin);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
     for cand in [
         "/usr/bin/google-chrome",
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     ] {
         let p = PathBuf::from(cand);
         if p.is_file() {
@@ -335,8 +347,15 @@ async fn gate_g_e4_cm6_bundle_and_10k_line_typing_latency_under_16ms() {
         );
     }
 
-    // Measure 10,000-line CM6 EditorState/EditorView transaction p95 < 16 ms via Node when installed
-    if let Some(node) = find_node_bin() {
+    // Measure 10,000-line CM6 EditorState + xr stream tokenizer/extensions p95 < 16 ms via Node
+    let node = match find_node_bin() {
+        Some(n) => Some(n),
+        None if std::env::var_os("CI").is_some() => {
+            panic!("node binary is required when CI is set for G-E4 CM6 benchmark");
+        }
+        None => None,
+    };
+    if let Some(node) = node {
         let js_path = tmp.path().join("cm6_bench.mjs");
         let bundle_path = tmp.path().join("cm6.bundle.js");
         fs::write(&bundle_path, CODEMIRROR6_JS).expect("write bundle");
@@ -350,9 +369,35 @@ globalThis.document = {{
   createElement: () => ({{ style: {{}}, setAttribute() {{}}, appendChild() {{}} }})
 }};
 require({bundle:?});
-const {{ EditorState }} = globalThis.CM6;
+const C = globalThis.CM6;
+const xrLang = C.StreamLanguage.define({{
+  token(stream) {{
+    if (stream.match(/#.*$/)) return 'comment';
+    if (stream.match(/"([^"\\]|\\.)*"/)) return 'string';
+    if (stream.match(/\b(function|if|else|for|while|return|in|TRUE|FALSE|NULL|NA)\b/)) return 'keyword';
+    if (stream.match(/(<-|\|>|<=|>=|==|!=|[+\-*/^])/)) return 'operator';
+    if (stream.match(/\b[0-9]+(\.[0-9]+)?L?\b/)) return 'number';
+    stream.next();
+    return null;
+  }}
+}});
+const xrHighlight = C.HighlightStyle.define([
+  {{ tag: C.tags.keyword, color: '#c084fc' }},
+  {{ tag: C.tags.operator, color: '#38bdf8' }},
+  {{ tag: C.tags.string, color: '#4ade80' }},
+  {{ tag: C.tags.comment, color: '#64748b' }},
+  {{ tag: C.tags.number, color: '#fb923c' }},
+]);
 const lines = Array.from({{ length: 10000 }}, (_, i) => `x_${{i}} <- ${{i}} * 2`).join('\n');
-let state = EditorState.create({{ doc: lines }});
+let state = C.EditorState.create({{
+  doc: lines,
+  extensions: [
+    C.lineNumbers(),
+    C.history(),
+    xrLang,
+    C.syntaxHighlighting(xrHighlight),
+  ],
+}});
 const times = [];
 for (let i = 0; i < 100; i++) {{
   const pos = Math.min(state.doc.length, 50000 + i * 20);

@@ -348,9 +348,17 @@ impl StudioEngine {
             self.repl_history.push(entry.clone());
             return Ok(entry);
         }
-        let combined = format!("{}\n{}", self.source, trimmed);
+        let mut combined = self.source.clone();
+        for prev in &self.repl_history {
+            if prev.stderr.is_empty() && dataview::parse_view_call(&prev.input).is_none() {
+                combined.push('\n');
+                combined.push_str(&prev.input);
+            }
+        }
+        let prev_len = combined.len();
+        combined.push('\n');
+        combined.push_str(trimmed);
         let (diags, _, bindings) = check_source_with_bindings("<repl>.xr", &combined, 1);
-        let prev_len = self.source.len();
         let new_errors: Vec<_> = diags
             .into_iter()
             .filter(|d| (d.primary_span.byte_start as usize) >= prev_len)

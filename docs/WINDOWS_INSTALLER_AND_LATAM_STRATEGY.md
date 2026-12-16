@@ -34,7 +34,7 @@ Resultado consolidado de las **3 rondas de debate multiagente (`DiDAL`, 9 asient
 
 ## 3. Cómo Construir el Instalador en Windows (`windows-latest`)
 
-- **Automatizado en CI:** `.github/workflows/windows-installer.yml` compila `xr.exe` y `xrcs.exe`, ejecuta `cargo test --workspace`, verifica `0% R.dll` (`ADR-003`), y genera `xrcs-v0.1.0-x86_64-pc-windows-msvc.zip` + `xrcs-setup-v0.1.0-x64.exe`.
+- **Automatizado en CI:** `.github/workflows/release.yml` compila `xr.exe` y `xrcs.exe`, ejecuta `cargo test --workspace`, verifica `0% R.dll` (`ADR-003`), ejecuta el smoke test silencioso del instalador, y genera `xrcs-v0.1.0-x86_64-pc-windows-msvc.zip` + `xrcs-setup-v0.1.0-x64.exe`.
 - **Local en Windows (PowerShell):**
   ```powershell
   .\packaging\windows\package-windows.ps1 -XrRepo ..\xr-devel

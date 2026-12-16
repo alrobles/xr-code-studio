@@ -126,6 +126,9 @@ pub fn init_sample_project(root: &Path) -> anyhow::Result<PathBuf> {
             source_tarball_sha256: digest,
             d_xr_sha256: None,
             tree_sha256: None,
+            audit_sha256: None,
+            signer_pubkey: None,
+            ed25519_signature: None,
         }],
     };
     fs::write(root.join("xr.lock"), lock.to_toml_pretty()?)?;

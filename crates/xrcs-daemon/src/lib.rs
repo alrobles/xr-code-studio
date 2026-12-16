@@ -31,11 +31,11 @@ use xrcs_protocol::{
     AiProviderProfile, ComponentId, ExecutionReceipt, IntentModality, IntentRequest,
 };
 
-pub(crate) use auth::{check_authenticated_get, check_mutating_request};
 use auth::{
-    check_loopback_host, constant_time_eq, generate_session_token, has_valid_session_auth,
-    write_daemon_auth_file,
+    DaemonAuthFileGuard, check_loopback_host, constant_time_eq, generate_session_token,
+    has_valid_session_auth, write_daemon_auth_file,
 };
+pub(crate) use auth::{check_authenticated_get, check_mutating_request};
 
 pub type SharedEngine = Arc<Mutex<StudioEngine>>;
 
@@ -229,6 +229,7 @@ pub async fn bind_localhost_server(
         bootstrap_ticket: Arc::new(Mutex::new(Some(ticket.clone()))),
     });
     let handle = tokio::spawn(async move {
+        let _auth_guard = DaemonAuthFileGuard::new(proj_root);
         axum::serve(listener, router).await?;
         Ok(())
     });
@@ -258,7 +259,12 @@ pub async fn serve_localhost(engine: StudioEngine, port: u16) -> anyhow::Result<
         session_token: Some(token),
         bootstrap_ticket: Arc::new(Mutex::new(Some(ticket))),
     });
-    axum::serve(listener, router).await?;
+    let _auth_guard = DaemonAuthFileGuard::new(proj_root);
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
     Ok(())
 }
 

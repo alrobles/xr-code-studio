@@ -80,22 +80,45 @@ fn ensure_contained_path(
     let canon_root = root
         .canonicalize()
         .map_err(|e| ToolError::msg(e.to_string()))?;
-    if std::fs::symlink_metadata(target).is_ok() {
-        let canon = target
-            .canonicalize()
-            .map_err(|e| ToolError::msg(e.to_string()))?;
-        if !canon.starts_with(&canon_root) {
-            return Err(ToolError::msg("path escapes project root via symlink"));
+    let rel = target
+        .strip_prefix(root)
+        .map_err(|_| ToolError::msg("path is outside project root"))?;
+
+    let mut cur = root.to_path_buf();
+    let mut deepest_existing = root.to_path_buf();
+    let mut missing_seen = false;
+
+    for comp in rel.components() {
+        let std::path::Component::Normal(seg) = comp else {
+            return Err(ToolError::msg("non-normal path component forbidden"));
+        };
+        if seg == ".xr-harness" || seg == ".git" {
+            return Err(ToolError::msg(
+                "access to .xr-harness and .git is forbidden",
+            ));
         }
-    } else if let Some(parent) = target.parent()
-        && parent.exists()
-    {
-        let canon_p = parent
-            .canonicalize()
-            .map_err(|e| ToolError::msg(e.to_string()))?;
-        if !canon_p.starts_with(&canon_root) {
-            return Err(ToolError::msg("parent escapes project root via symlink"));
+        cur.push(seg);
+        if !missing_seen {
+            match std::fs::symlink_metadata(&cur) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() {
+                        return Err(ToolError::msg("symlink component forbidden in path"));
+                    }
+                    deepest_existing = cur.clone();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    missing_seen = true;
+                }
+                Err(e) => return Err(ToolError::msg(e.to_string())),
+            }
         }
+    }
+
+    let canon_ancestor = deepest_existing
+        .canonicalize()
+        .map_err(|e| ToolError::msg(e.to_string()))?;
+    if !canon_ancestor.starts_with(&canon_root) {
+        return Err(ToolError::msg("path escapes project root"));
     }
     Ok(())
 }
@@ -454,6 +477,7 @@ impl StudioComponentTools {
             .lock()
             .map_err(|_| ToolError::msg("engine mutex poisoned"))?;
         let target = guard.project_root.join(&rel_path);
+        ensure_contained_path(&guard.project_root, &target)?;
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| ToolError::msg(e.to_string()))?;
         }

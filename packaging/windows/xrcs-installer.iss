@@ -107,3 +107,42 @@ begin
     MsgBox(CustomMessage('MissingR'), mbInformation, MB_OK);
   end;
 end;
+
+procedure RemoveDirFromUserPath(const DirToRemove: string);
+var
+  OrigPath, NewPath, Entry: string;
+  P: Integer;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath) then
+    exit;
+  NewPath := '';
+  while OrigPath <> '' do
+  begin
+    P := Pos(';', OrigPath);
+    if P > 0 then
+    begin
+      Entry := Copy(OrigPath, 1, P - 1);
+      OrigPath := Copy(OrigPath, P + 1, Length(OrigPath) - P);
+    end
+    else
+    begin
+      Entry := OrigPath;
+      OrigPath := '';
+    end;
+    if (Entry <> '') and (CompareText(Entry, DirToRemove) <> 0) then
+    begin
+      if NewPath <> '' then
+        NewPath := NewPath + ';';
+      NewPath := NewPath + Entry;
+    end;
+  end;
+  RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', NewPath);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RemoveDirFromUserPath(ExpandConstant('{app}\bin'));
+  end;
+end;

@@ -65,7 +65,7 @@ impl HitlApprovalBroker {
         session_id: impl Into<String>,
     ) -> Self {
         Self {
-            mode: Arc::new(Mutex::new(HitlMode::Disabled)),
+            mode: Arc::new(Mutex::new(HitlMode::WebApprovalQueue)),
             pending: Arc::new(Mutex::new(BTreeMap::new())),
             next_id: Arc::new(AtomicU64::new(1)),
             ledger,
@@ -103,7 +103,7 @@ impl HitlApprovalBroker {
         }
     }
 
-    fn seal_decision(&self, actor: &str, prompt: &str, approved: bool) {
+    fn seal_decision(&self, actor: &str, prompt: &str, approved: bool) -> anyhow::Result<()> {
         let draft = AuditDraft {
             session_id: self.session_id.clone(),
             actor: actor.to_string(),
@@ -117,10 +117,14 @@ impl HitlApprovalBroker {
             } else {
                 "HumanInTheLoop denied mutating tool call".to_string()
             },
+            mutated_files_sha256: BTreeMap::new(),
         };
-        if let Ok(guard) = self.engine.lock() {
-            let _ = self.ledger.append(draft, &guard);
-        }
+        let guard = self
+            .engine
+            .lock()
+            .map_err(|_| anyhow::anyhow!("HITL fail-closed: engine mutex poisoned"))?;
+        self.ledger.append(draft, &guard)?;
+        Ok(())
     }
 
     /// Synchronous fail-closed HITL gate for blocking sandbox worker calls.
@@ -128,11 +132,11 @@ impl HitlApprovalBroker {
         match self.mode() {
             HitlMode::Disabled => Ok(()),
             HitlMode::AutoApproveAudited => {
-                self.seal_decision(actor, prompt, true);
+                self.seal_decision(actor, prompt, true)?;
                 Ok(())
             }
             mode @ (HitlMode::AutoDenyAudited | HitlMode::WebApprovalQueue | HitlMode::Stdio) => {
-                self.seal_decision(actor, prompt, false);
+                self.seal_decision(actor, prompt, false)?;
                 anyhow::bail!(
                     "HITL fail-closed: synchronous sandbox execution blocked under {:?} mode",
                     mode
@@ -150,11 +154,11 @@ impl HitlApprovalBroker {
         match self.mode() {
             HitlMode::Disabled => Ok(()),
             HitlMode::AutoApproveAudited => {
-                self.seal_decision(actor, prompt, true);
+                self.seal_decision(actor, prompt, true)?;
                 Ok(())
             }
             HitlMode::AutoDenyAudited => {
-                self.seal_decision(actor, prompt, false);
+                self.seal_decision(actor, prompt, false)?;
                 anyhow::bail!("HITL fail-closed: denied by AutoDenyAudited")
             }
             HitlMode::Stdio => {
@@ -169,7 +173,7 @@ impl HitlApprovalBroker {
                 })
                 .await
                 .unwrap_or(false);
-                self.seal_decision(actor, prompt, approved);
+                self.seal_decision(actor, prompt, approved)?;
                 anyhow::ensure!(approved, "HITL fail-closed: denied via Stdio");
                 Ok(())
             }
@@ -183,7 +187,7 @@ impl HitlApprovalBroker {
                 {
                     let mut map = self.pending.lock().expect("hitl pending mutex");
                     if map.len() >= 64 {
-                        self.seal_decision(actor, prompt, false);
+                        self.seal_decision(actor, prompt, false)?;
                         anyhow::bail!("HITL fail-closed: approval queue full");
                     }
                     map.insert(
@@ -204,7 +208,7 @@ impl HitlApprovalBroker {
                     .and_then(Result::ok)
                     .unwrap_or(false);
                 self.pending.lock().expect("hitl pending mutex").remove(&id);
-                self.seal_decision(actor, prompt, approved);
+                self.seal_decision(actor, prompt, approved)?;
                 anyhow::ensure!(
                     approved,
                     "HITL fail-closed: denied or timed out in WebApprovalQueue"
@@ -241,8 +245,12 @@ impl HitlApprovalBroker {
                         })
                         .await
                         .unwrap_or(false);
-                        b.seal_decision(&a, &prompt, approved);
-                        Ok(Some(json!(if approved { "yes" } else { "no" })))
+                        let sealed_ok = b.seal_decision(&a, &prompt, approved).is_ok();
+                        Ok(Some(json!(if approved && sealed_ok {
+                            "yes"
+                        } else {
+                            "no"
+                        })))
                     }
                 })
             }
@@ -253,8 +261,8 @@ impl HitlApprovalBroker {
                     let b = broker.clone();
                     let a = actor_s.clone();
                     async move {
-                        b.seal_decision(&a, &prompt, true);
-                        Ok(Some(json!("yes")))
+                        let sealed_ok = b.seal_decision(&a, &prompt, true).is_ok();
+                        Ok(Some(json!(if sealed_ok { "yes" } else { "no" })))
                     }
                 })
             }
@@ -265,7 +273,7 @@ impl HitlApprovalBroker {
                     let b = broker.clone();
                     let a = actor_s.clone();
                     async move {
-                        b.seal_decision(&a, &prompt, false);
+                        let _ = b.seal_decision(&a, &prompt, false);
                         Ok(Some(json!("no")))
                     }
                 })
@@ -286,7 +294,7 @@ impl HitlApprovalBroker {
                         {
                             let mut map = b.pending.lock().expect("hitl pending mutex");
                             if map.len() >= 64 {
-                                b.seal_decision(&a, &prompt, false);
+                                let _ = b.seal_decision(&a, &prompt, false);
                                 return Ok(Some(json!("no")));
                             }
                             map.insert(
@@ -308,8 +316,12 @@ impl HitlApprovalBroker {
                                 .and_then(Result::ok)
                                 .unwrap_or(false);
                         b.pending.lock().expect("hitl pending mutex").remove(&id);
-                        b.seal_decision(&a, &prompt, approved);
-                        Ok(Some(json!(if approved { "yes" } else { "no" })))
+                        let sealed_ok = b.seal_decision(&a, &prompt, approved).is_ok();
+                        Ok(Some(json!(if approved && sealed_ok {
+                            "yes"
+                        } else {
+                            "no"
+                        })))
                     }
                 })
             }

@@ -37,6 +37,51 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check xr-* pin parity and upstream reachability
+        if: runner.os == 'Linux'
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          from pathlib import Path
+
+          text = Path("Cargo.toml").read_text(encoding="utf-8")
+          crates = [
+              "xr-syntax", "xr-diagnostic", "xr-hir", "xr-types",
+              "xr-transpile", "xr-pkg", "xr-mcp", "xr-worker",
+          ]
+          revs = {}
+          for crate in crates:
+              m = re.search(
+                  rf'^{re.escape(crate)}\s*=\s*\{{[^}}]*rev\s*=\s*"([^"]+)"',
+                  text,
+                  re.MULTILINE,
+              )
+              if not m:
+                  raise SystemExit(f"Missing rev pin for {crate} in Cargo.toml")
+              revs[crate] = m.group(1)
+
+          unique = set(revs.values())
+          if len(unique) != 1:
+              raise SystemExit(f"Pin parity mismatch across xr-* crates: {revs}")
+          rev = next(iter(unique))
+          if not re.fullmatch(r"[0-9a-f]{40}", rev):
+              raise SystemExit(f"Expected 40-hex commit SHA for xr-* rev, got {rev!r}")
+
+          subprocess.run(
+              ["git", "clone", "--bare", "--filter=blob:none", "https://github.com/alrobles/xr.git", "/tmp/xr-pin-check.git"],
+              check=True,
+          )
+          subprocess.run(
+              ["git", "--git-dir=/tmp/xr-pin-check.git", "cat-file", "-e", f"{rev}^{{commit}}"],
+              check=True,
+          )
+          print(f"Verified all 8 xr-* crates pinned to reachable commit {rev}")
+          PY
+
       - name: Clippy (--all-targets -D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
 

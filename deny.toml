@@ -7,7 +7,8 @@ targets = [
 ]
 
 [advisories]
-ignore = []
+# curve25519-dalek 4.1.3 AVX-512-only advisory does not affect stable builds; pulled in transitively via xr-pkg -> ed25519-dalek
+ignore = ["RUSTSEC-2026-0620"]
 
 [licenses]
 version = 2

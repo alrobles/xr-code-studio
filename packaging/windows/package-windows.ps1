@@ -1,9 +1,10 @@
 # Deterministic Windows packager for xr-code-studio (xrcs.exe) + xr (xr.exe)
-# Verifies ADR-003 (0% R.dll / libR imports), builds portable ZIP, and optionally runs Inno Setup.
+# Verifies ADR-003 (0% R.dll / libR imports via llvm-objdump PE import table),
+# builds portable ZIP, and runs Inno Setup 6 (fail-closed).
 
 param(
     [string]$Version = "0.1.0",
-    [string]$XrRepo = "..\xr-devel"
+    [string]$XrRepo = "..\xr"
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,30 +19,43 @@ New-Item -ItemType Directory -Force -Path $BinDir, $PortableDir | Out-Null
 Push-Location $Root
 try {
     cargo build --release --locked -p xrcs-cli
+    if ($LASTEXITCODE -ne 0) { throw "cargo build xrcs-cli failed ($LASTEXITCODE)" }
     Copy-Item "target\release\xrcs.exe" (Join-Path $BinDir "xrcs.exe") -Force
 } finally {
     Pop-Location
 }
 
-if (Test-Path $XrRepo) {
-    Push-Location $XrRepo
-    try {
-        cargo build --release --locked -p xr-cli
-        Copy-Item "target\release\xr.exe" (Join-Path $BinDir "xr.exe") -Force
-    } finally {
-        Pop-Location
-    }
+if (-not (Test-Path $XrRepo)) {
+    throw "XrRepo not found at '$XrRepo' (fail-closed: xr.exe is required)"
+}
+Push-Location $XrRepo
+try {
+    cargo build --release --locked -p xr-cli
+    if ($LASTEXITCODE -ne 0) { throw "cargo build xr-cli failed ($LASTEXITCODE)" }
+    $xrExe = Join-Path $XrRepo "target\release\xr.exe"
+    if (-not (Test-Path $xrExe)) { throw "xr.exe missing after build" }
+    Copy-Item $xrExe (Join-Path $BinDir "xr.exe") -Force
+} finally {
+    Pop-Location
 }
 
-# ADR-003 PE import check: ensure zero R.dll / libR imports in toolchain binaries
+# ADR-003 PE import table check via llvm-objdump -p
+$llvmObjdump = "C:\Program Files\LLVM\bin\llvm-objdump.exe"
+if (-not (Test-Path $llvmObjdump)) {
+    $cmd = Get-Command llvm-objdump -ErrorAction SilentlyContinue
+    if ($cmd) { $llvmObjdump = $cmd.Source } else { throw "llvm-objdump.exe not found" }
+}
+
 foreach ($exe in @("xrcs.exe", "xr.exe")) {
     $p = Join-Path $BinDir $exe
-    if (Test-Path $p) {
-        $bytes = [System.IO.File]::ReadAllBytes($p)
-        $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
-        if ($ascii -match "R\.dll|Rblas\.dll|Rlapack\.dll|Rf_eval") {
-            throw "ADR-003 violation: forbidden R DLL symbol found in $exe"
-        }
+    if (-not (Test-Path $p)) { throw "Missing required binary '$p'" }
+    $imports = & $llvmObjdump -p $p | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "llvm-objdump -p failed for $exe ($LASTEXITCODE)" }
+    if ($imports -notmatch '(?i)KERNEL32\.dll') {
+        throw "PE import table self-check failed for $exe (KERNEL32.dll missing)"
+    }
+    if ($imports -match '(?i)(^|\s|[:\\])R(blas|lapack)?\.dll') {
+        throw "ADR-003 violation: forbidden R DLL import found in $exe"
     }
 }
 
@@ -52,8 +66,12 @@ if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Compress-Archive -Path "$PortableDir\*" -DestinationPath $ZipPath
 
 $Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-if (Test-Path $Iscc) {
-    & $Iscc (Join-Path $PSScriptRoot "xrcs-installer.iss")
+if (-not (Test-Path $Iscc)) {
+    throw "Inno Setup 6 ISCC.exe not found at '$Iscc' (fail-closed)"
+}
+& $Iscc (Join-Path $PSScriptRoot "xrcs-installer.iss")
+if ($LASTEXITCODE -ne 0) {
+    throw "ISCC.exe failed with exit code $LASTEXITCODE"
 }
 
 $SumsPath = Join-Path $Root "dist\SHA256SUMS-windows.txt"

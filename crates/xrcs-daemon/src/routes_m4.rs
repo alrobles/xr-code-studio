@@ -28,6 +28,7 @@ pub(crate) fn seal_m4_mutation(
         tool_input,
         ok: true,
         result_summary,
+        mutated_files_sha256: std::collections::BTreeMap::new(),
     };
     state
         .harness

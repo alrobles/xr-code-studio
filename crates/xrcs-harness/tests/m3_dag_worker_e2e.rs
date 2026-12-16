@@ -20,6 +20,9 @@ async fn m3_reactive_dag_invalidation_and_live_worker_audit() {
         StudioEngine::init_demo(tmp.path()).expect("init demo"),
     ));
     let harness = StudioHarness::new(Arc::clone(&engine), "m3-dag-session");
+    harness
+        .hitl
+        .set_mode(xrcs_harness::hitl::HitlMode::Disabled);
 
     // 1. Run all `# %%` cells via harness tool -> both `ingest` and `model` become Fresh
     harness

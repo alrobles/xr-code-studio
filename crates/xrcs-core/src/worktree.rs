@@ -63,28 +63,45 @@ fn git_cmd(cwd: &Path, args: &[&str]) -> anyhow::Result<Output> {
 
 fn ensure_contained_leaf(root: &Path, path: &Path) -> anyhow::Result<()> {
     let canon_root = root.canonicalize()?;
-    if let Ok(md) = fs::symlink_metadata(path) {
-        anyhow::ensure!(
-            !md.file_type().is_symlink(),
-            "refusing symlink at '{}'",
-            path.display()
-        );
-        let canon = path.canonicalize()?;
-        anyhow::ensure!(
-            canon.starts_with(&canon_root),
-            "path '{}' escapes root via symlink",
-            path.display()
-        );
-    } else if let Some(parent) = path.parent()
-        && parent.exists()
-    {
-        let canon_p = parent.canonicalize()?;
-        anyhow::ensure!(
-            canon_p.starts_with(&canon_root),
-            "parent '{}' escapes root via symlink",
-            parent.display()
-        );
+    let rel = path.strip_prefix(root).with_context(|| {
+        format!(
+            "path '{}' is outside root '{}'",
+            path.display(),
+            root.display()
+        )
+    })?;
+    let mut cur = root.to_path_buf();
+    let mut deepest_existing = root.to_path_buf();
+    let mut missing_seen = false;
+    for comp in rel.components() {
+        let Component::Normal(seg) = comp else {
+            bail!("non-normal path component in '{}'", path.display());
+        };
+        cur.push(seg);
+        if !missing_seen {
+            match fs::symlink_metadata(&cur) {
+                Ok(md) => {
+                    anyhow::ensure!(
+                        !md.file_type().is_symlink(),
+                        "refusing symlink at '{}'",
+                        cur.display()
+                    );
+                    deepest_existing = cur.clone();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    missing_seen = true;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
+    let canon_ancestor = deepest_existing.canonicalize()?;
+    anyhow::ensure!(
+        canon_ancestor.starts_with(&canon_root),
+        "path '{}' escapes root '{}'",
+        path.display(),
+        root.display()
+    );
     Ok(())
 }
 
@@ -97,13 +114,26 @@ pub fn ensure_git_repo_initialized(project_root: &Path) -> anyhow::Result<()> {
         fs::write(
             &gitignore_path,
             concat!(
-                ".xr-harness/worktrees/\n",
+                ".xr-harness/\n",
                 "dist-cran/\n",
                 "dist-tarball/\n",
                 "dist-cran-check/\n",
                 ".xr/library/\n",
             ),
         )?;
+    } else {
+        let existing = fs::read_to_string(&gitignore_path)?;
+        if !existing
+            .lines()
+            .any(|l| l.trim() == ".xr-harness/" || l.trim() == ".xr-harness")
+        {
+            let mut updated = existing;
+            if !updated.ends_with('\n') && !updated.is_empty() {
+                updated.push('\n');
+            }
+            updated.push_str(".xr-harness/\n");
+            fs::write(&gitignore_path, updated)?;
+        }
     }
     let init = git_cmd(project_root, &["init", "-b", "main"])?;
     if !init.status.success() {
@@ -347,6 +377,7 @@ fn copy_dir_filtered(
                 continue;
             }
             let dst = dst_root.join(&rel);
+            ensure_contained_leaf(dst_root, &dst)?;
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent)?;
             }

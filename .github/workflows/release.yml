@@ -1,0 +1,186 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+    paths:
+      - "packaging/**"
+      - "scripts/package-release.sh"
+      - ".github/workflows/release.yml"
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "scripts/package-release.sh"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release-windows:
+    name: Release (Windows x64 + Inno Setup)
+    if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_HOSTED_CI == 'true' }}
+    runs-on: windows-latest
+    steps:
+      - name: Enable Windows long paths and short CARGO_HOME
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          echo "CARGO_HOME=C:\c" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Checkout xr-code-studio
+        uses: actions/checkout@v4
+        with:
+          path: xrcs
+
+      - name: Extract pinned alrobles/xr rev from Cargo.toml
+        id: xr_pin
+        shell: pwsh
+        run: |
+          $cargoToml = Get-Content -Raw "xrcs\Cargo.toml"
+          $m = [regex]::Match($cargoToml, 'xr-syntax\s*=\s*\{[^}]*rev\s*=\s*"([0-9a-f]{40})"')
+          if (-not $m.Success) { throw "Failed to extract 40-hex xr-syntax rev from Cargo.toml" }
+          $rev = $m.Groups[1].Value
+          echo "rev=$rev" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Checkout pinned public alrobles/xr
+        uses: actions/checkout@v4
+        with:
+          repository: alrobles/xr
+          ref: ${{ steps.xr_pin.outputs.rev }}
+          path: xr
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            xrcs
+            xr
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed" }
+          }
+
+      - name: Package Windows ZIP + Inno Setup Installer & verify ADR-003
+        working-directory: xrcs
+        shell: pwsh
+        run: |
+          .\packaging\windows\package-windows.ps1 -XrRepo ..\xr
+
+      - name: Silent non-admin install smoke test
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "xrcs\dist\xrcs-setup-v*-x64.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Installer .exe not found" }
+          $installDir = Join-Path $env:RUNNER_TEMP "xrcs-smoke-install"
+          if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+          $proc = Start-Process -FilePath $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$installDir`"" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Silent installer failed with exit code $($proc.ExitCode)" }
+          $xrcsBin = Join-Path $installDir "bin\xrcs.exe"
+          $xrBin = Join-Path $installDir "bin\xr.exe"
+          if (-not (Test-Path $xrcsBin)) { throw "Installed xrcs.exe missing" }
+          if (-not (Test-Path $xrBin)) { throw "Installed xr.exe missing" }
+          & $xrcsBin --version
+          if ($LASTEXITCODE -ne 0) { throw "xrcs.exe --version failed" }
+          & $xrBin --version
+          if ($LASTEXITCODE -ne 0) { throw "xr.exe --version failed" }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xrcs-windows-x64
+          path: |
+            xrcs/dist/*.zip
+            xrcs/dist/*.exe
+            xrcs/dist/SHA256SUMS-windows.txt
+
+  release-unix:
+    name: Release (${{ matrix.os }})
+    if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_HOSTED_CI == 'true' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout xr-code-studio
+        uses: actions/checkout@v4
+        with:
+          path: xrcs
+
+      - name: Extract pinned alrobles/xr rev from Cargo.toml
+        id: xr_pin
+        run: |
+          REV=$(python3 -c 'import re, pathlib; m = re.search(r"xr-syntax\s*=\s*\{[^}]*rev\s*=\s*\"([0-9a-f]{40})\"", pathlib.Path("xrcs/Cargo.toml").read_text()); assert m; print(m.group(1))')
+          echo "rev=$REV" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout pinned public alrobles/xr
+        uses: actions/checkout@v4
+        with:
+          repository: alrobles/xr
+          ref: ${{ steps.xr_pin.outputs.rev }}
+          path: xr
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            xrcs
+            xr
+
+      - name: Build release xr and xrcs (--locked)
+        run: |
+          (cd xr && cargo build --release --locked -p xr-cli)
+          (cd xrcs && cargo build --release --locked -p xrcs-cli)
+
+      - name: Verify 0% libR (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for bin in xr/target/release/xr xrcs/target/release/xrcs; do
+            if nm -D "$bin" | grep -qE '\b(libR|R_NilValue|Rf_eval)\b'; then
+              echo "FAIL: libR symbol in $bin"; exit 1
+            fi
+          done
+
+      - name: Verify 0% libR (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          for bin in xr/target/release/xr xrcs/target/release/xrcs; do
+            otool -L "$bin" | tee imports.txt
+            grep -qi 'libSystem' imports.txt
+            if grep -Eq '(^|/|\s)libR(\.so|\.dylib)' imports.txt; then
+              echo "FAIL: libR linked in $bin"; exit 1
+            fi
+          done
+
+      - name: Package Linux tarball & SHA256SUMS
+        if: runner.os == 'Linux'
+        run: |
+          (cd xrcs && bash scripts/package-release.sh)
+
+      - name: Package macOS tarball & SHA256SUMS
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p xrcs/dist/xrcs-v0.1.0-aarch64-apple-darwin/bin
+          cp xrcs/target/release/xrcs xr/target/release/xr xrcs/dist/xrcs-v0.1.0-aarch64-apple-darwin/bin/
+          cp xrcs/LICENSE xrcs/NOTICE.md xrcs/README.md xrcs/dist/xrcs-v0.1.0-aarch64-apple-darwin/
+          tar -C xrcs/dist -czf xrcs/dist/xrcs-v0.1.0-aarch64-apple-darwin.tar.gz xrcs-v0.1.0-aarch64-apple-darwin
+          (cd xrcs/dist && shasum -a 256 xrcs-v0.1.0-aarch64-apple-darwin.tar.gz > SHA256SUMS-macos.txt)
+
+      - name: Upload Unix artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xrcs-${{ runner.os }}
+          path: |
+            xrcs/dist/*.tar.gz
+            xrcs/dist/SHA256SUMS*.txt

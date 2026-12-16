@@ -63,6 +63,9 @@ fn m5_offline_cas_materialization_and_multifile_check() {
             source_tarball_sha256: entry.tarball_sha256,
             d_xr_sha256: None,
             tree_sha256: None,
+            audit_sha256: None,
+            signer_pubkey: None,
+            ed25519_signature: None,
         }],
     };
     fs::write(proj.join("xr.lock"), lock.to_toml_pretty().unwrap()).unwrap();
@@ -135,6 +138,7 @@ async fn gate_g5_isolated_worktree_hitl_stt_refactor_and_as_cran() {
         .create_sandbox("agent-refactor")
         .expect("create sandbox");
     assert!(std::path::Path::new(&wt_info.path).is_dir());
+    harness.hitl.set_mode(HitlMode::Disabled);
     pool.eval_in_sandbox_worker("agent-refactor", "agent_only <- 999L")
         .expect("sandbox repl");
     {
@@ -200,6 +204,7 @@ async fn gate_g5_isolated_worktree_hitl_stt_refactor_and_as_cran() {
     assert!(diff.git_status.contains("utils.xr"));
 
     // 5. Promote sandbox -> main workspace and run R CMD check --as-cran (0 errors, 0 warnings)
+    harness.hitl.set_mode(HitlMode::AutoApproveAudited);
     let promo = pool
         .promote_sandbox("agent-refactor")
         .expect("promote sandbox");

@@ -51,9 +51,10 @@ pub struct ProvenanceVerification {
     pub manifest_sha256: String,
 }
 
-fn collect_xr_files_recursive(
+fn collect_files_recursive(
     root: &Path,
     dir: &Path,
+    include_all_files: bool,
     out: &mut Vec<(String, std::path::PathBuf)>,
 ) -> anyhow::Result<()> {
     if !dir.is_dir() {
@@ -62,11 +63,13 @@ fn collect_xr_files_recursive(
     for entry in fs::read_dir(dir)? {
         let p = entry?.path();
         if p.is_dir() {
-            collect_xr_files_recursive(root, &p, out)?;
-        } else if p.extension().and_then(|s| s.to_str()) == Some("xr")
-            && let Ok(rel) = p.strip_prefix(root)
-        {
-            out.push((rel.to_string_lossy().replace('\\', "/"), p));
+            collect_files_recursive(root, &p, include_all_files, out)?;
+        } else if p.is_file() {
+            let ext = p.extension().and_then(|s| s.to_str());
+            let keep = include_all_files || matches!(ext, Some("xr" | "R" | "r"));
+            if keep && let Ok(rel) = p.strip_prefix(root) {
+                out.push((rel.to_string_lossy().replace('\\', "/"), p));
+            }
         }
     }
     Ok(())
@@ -74,16 +77,19 @@ fn collect_xr_files_recursive(
 
 pub fn compute_inputs_sha256(project_root: &Path) -> anyhow::Result<String> {
     let mut files = Vec::new();
-    for fixed in ["xr.toml", "xr.lock", "DESCRIPTION", "NAMESPACE"] {
+    for fixed in ["xr.toml", "xr.lock", "DESCRIPTION", "NAMESPACE", "LICENSE"] {
         let p = project_root.join(fixed);
         if p.is_file() {
             files.push((fixed.to_string(), p));
         }
     }
-    collect_xr_files_recursive(project_root, &project_root.join("R"), &mut files)?;
-    collect_xr_files_recursive(
+    collect_files_recursive(project_root, &project_root.join("R"), false, &mut files)?;
+    collect_files_recursive(project_root, &project_root.join("man"), true, &mut files)?;
+    collect_files_recursive(project_root, &project_root.join("tests"), true, &mut files)?;
+    collect_files_recursive(
         project_root,
         &project_root.join(".xr-harness/scratchpad"),
+        false,
         &mut files,
     )?;
     files.sort_by(|a, b| a.0.cmp(&b.0));

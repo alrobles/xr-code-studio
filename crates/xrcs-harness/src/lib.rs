@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::bail;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use strands::hooks::{AfterInvocationEvent, AfterToolCallEvent, BeforeToolCallEvent};
 use strands::models::anthropic::AnthropicModel;
 use strands::models::openai::{OpenAIApi, OpenAIClientConfig, OpenAIModel};
@@ -53,6 +54,28 @@ pub struct StudioHarness {
     pub session_id: String,
     pub actor_prefix: String,
     pub storage_dir: PathBuf,
+}
+
+struct TurnAuditState {
+    entries: Mutex<Vec<AuditLedgerEntry>>,
+    error: Mutex<Option<String>>,
+}
+
+impl TurnAuditState {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            entries: Mutex::new(Vec::new()),
+            error: Mutex::new(None),
+        })
+    }
+
+    fn record_error(&self, msg: String) {
+        if let Ok(mut slot) = self.error.lock()
+            && slot.is_none()
+        {
+            *slot = Some(msg);
+        }
+    }
 }
 
 impl StudioHarness {
@@ -104,7 +127,7 @@ impl StudioHarness {
         modality: IntentModality,
         component: Option<ComponentId>,
         actor_label: String,
-        turn_entries: Arc<Mutex<Vec<AuditLedgerEntry>>>,
+        turn_audit: Arc<TurnAuditState>,
     ) -> anyhow::Result<Agent> {
         validate_provider_policy(profile)?;
 
@@ -269,7 +292,7 @@ impl StudioHarness {
         let engine_for_tool = Arc::clone(&self.engine);
         let session_for_tool = self.session_id.clone();
         let actor_for_tool = actor_label.clone();
-        let entries_for_tool = Arc::clone(&turn_entries);
+        let audit_for_tool = Arc::clone(&turn_audit);
 
         agent.add_hook(move |event: &mut AfterToolCallEvent| {
             let tool_name = event.tool_use().name.clone();
@@ -286,28 +309,48 @@ impl StudioHarness {
                 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            let draft = AuditDraft {
-                session_id: session_for_tool.clone(),
-                actor: actor_for_tool.clone(),
-                event_kind: "tool_call".to_string(),
-                component: tool_component_name(&tool_name).to_string(),
-                tool_name,
-                tool_input,
-                ok,
-                result_summary: summary,
-            };
-            if let Ok(mut guard) = engine_for_tool.lock()
-                && let Ok(entry) = ledger_for_tool.append(draft, &guard)
-            {
-                if entry.tool_name == "provenance_export"
-                    && entry.ok
-                    && let Ok(chain) = ledger_for_tool.verify_chain()
-                    && chain.valid
-                {
-                    let _ = guard.export_provenance(&chain.head_sha256);
+            match engine_for_tool.lock() {
+                Ok(mut guard) => {
+                    let mutated_files_sha256 = collect_mutated_files_sha256(
+                        &guard.project_root,
+                        &tool_name,
+                        &tool_input,
+                        ok,
+                    );
+                    let draft = AuditDraft {
+                        session_id: session_for_tool.clone(),
+                        actor: actor_for_tool.clone(),
+                        event_kind: "tool_call".to_string(),
+                        component: tool_component_name(&tool_name).to_string(),
+                        tool_name,
+                        tool_input,
+                        ok,
+                        result_summary: summary,
+                        mutated_files_sha256,
+                    };
+                    match ledger_for_tool.append(draft, &guard) {
+                        Ok(entry) => {
+                            if entry.tool_name == "provenance_export"
+                                && entry.ok
+                                && let Ok(chain) = ledger_for_tool.verify_chain()
+                                && chain.valid
+                                && let Err(e) = guard.export_provenance(&chain.head_sha256)
+                            {
+                                audit_for_tool
+                                    .record_error(format!("provenance export failed: {e}"));
+                            }
+                            if let Ok(mut list) = audit_for_tool.entries.lock() {
+                                list.push(entry);
+                            }
+                        }
+                        Err(e) => {
+                            audit_for_tool
+                                .record_error(format!("ledger.append failed in tool hook: {e}"));
+                        }
+                    }
                 }
-                if let Ok(mut list) = entries_for_tool.lock() {
-                    list.push(entry);
+                Err(_) => {
+                    audit_for_tool.record_error("engine mutex poisoned in tool hook".to_string());
                 }
             }
         });
@@ -316,6 +359,7 @@ impl StudioHarness {
         let engine_for_inv = Arc::clone(&self.engine);
         let session_for_inv = self.session_id.clone();
         let actor_for_inv = actor_label;
+        let audit_for_inv = turn_audit;
 
         agent.add_hook(move |event: &mut AfterInvocationEvent<'_>| {
             let msg_count = event.agent().messages().len();
@@ -328,9 +372,19 @@ impl StudioHarness {
                 tool_input: json!({ "messages": msg_count }),
                 ok: true,
                 result_summary: format!("Turn completed ({msg_count} messages in session)"),
+                mutated_files_sha256: std::collections::BTreeMap::new(),
             };
-            if let Ok(guard) = engine_for_inv.lock() {
-                let _ = ledger_for_inv.append(draft, &guard);
+            match engine_for_inv.lock() {
+                Ok(guard) => {
+                    if let Err(e) = ledger_for_inv.append(draft, &guard) {
+                        audit_for_inv
+                            .record_error(format!("ledger.append failed in invocation hook: {e}"));
+                    }
+                }
+                Err(_) => {
+                    audit_for_inv
+                        .record_error("engine mutex poisoned in invocation hook".to_string());
+                }
             }
         });
 
@@ -347,7 +401,7 @@ impl StudioHarness {
     ) -> anyhow::Result<HarnessTurnReceipt> {
         let profile = self.active_profile(component);
         let actor_label = format!("{}:{}:{}", self.actor_prefix, profile.id, profile.model);
-        let turn_entries = Arc::new(Mutex::new(Vec::new()));
+        let turn_audit = TurnAuditState::new();
 
         let mut agent = self.build_agent_with_hooks(
             &profile,
@@ -355,14 +409,21 @@ impl StudioHarness {
             modality,
             component,
             actor_label.clone(),
-            Arc::clone(&turn_entries),
+            Arc::clone(&turn_audit),
         )?;
 
         let result = agent.invoke(prompt).await?;
         let reply = result.to_string();
         agent.shutdown().await?;
+        if let Some(err) = turn_audit.error.lock().ok().and_then(|mut g| g.take()) {
+            anyhow::bail!("audit ledger error: {err}");
+        }
 
-        let executed_entries = turn_entries.lock().map(|v| v.clone()).unwrap_or_default();
+        let executed_entries = turn_audit
+            .entries
+            .lock()
+            .map(|v| v.clone())
+            .unwrap_or_default();
         let verification = self.ledger.verify_chain()?;
 
         Ok(HarnessTurnReceipt {
@@ -389,7 +450,7 @@ impl StudioHarness {
         );
         let offline = AiProviderProfile::default();
         let actor_label = format!("human:{actor_surface}");
-        let turn_entries = Arc::new(Mutex::new(Vec::new()));
+        let turn_audit = TurnAuditState::new();
 
         let mut agent = self.build_agent_with_hooks(
             &offline,
@@ -397,13 +458,21 @@ impl StudioHarness {
             IntentModality::UiAction,
             None,
             actor_label.clone(),
-            Arc::clone(&turn_entries),
+            Arc::clone(&turn_audit),
         )?;
 
         let res = agent.tool(tool_name).invoke(input.clone()).await?;
         agent.shutdown().await?;
+        if let Some(err) = turn_audit.error.lock().ok().and_then(|mut g| g.take()) {
+            anyhow::bail!("audit ledger error: {err}");
+        }
 
-        if let Some(e) = turn_entries.lock().ok().and_then(|v| v.last().cloned()) {
+        if let Some(e) = turn_audit
+            .entries
+            .lock()
+            .ok()
+            .and_then(|v| v.last().cloned())
+        {
             return Ok(e);
         }
 
@@ -420,6 +489,9 @@ impl StudioHarness {
             })
             .collect::<Vec<_>>()
             .join(" ");
+        let mut guard = self.engine.lock().expect("engine mutex");
+        let mutated_files_sha256 =
+            collect_mutated_files_sha256(&guard.project_root, tool_name, &input, ok);
         let draft = AuditDraft {
             session_id: self.session_id.clone(),
             actor: actor_label,
@@ -429,8 +501,8 @@ impl StudioHarness {
             tool_input: input,
             ok,
             result_summary: summary,
+            mutated_files_sha256,
         };
-        let mut guard = self.engine.lock().expect("engine mutex");
         let entry = self.ledger.append(draft, &guard)?;
         if entry.tool_name == "provenance_export" && entry.ok {
             let chain = self.ledger.verify_chain()?;
@@ -581,4 +653,24 @@ fn map_action_to_tool(action: &str, args: &serde_json::Value) -> (&'static str, 
         "check_as_cran" => ("packager_check_as_cran", json!({})),
         _ => ("editor_inspect", json!({})),
     }
+}
+
+fn collect_mutated_files_sha256(
+    project_root: &std::path::Path,
+    tool_name: &str,
+    tool_input: &serde_json::Value,
+    ok: bool,
+) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    if !ok || tool_name != "editor_write_file" {
+        return map;
+    }
+    if let Some(rel_path) = tool_input.get("rel_path").and_then(|v| v.as_str()) {
+        let target = project_root.join(rel_path);
+        if let Ok(bytes) = std::fs::read(&target) {
+            let digest = hex::encode(Sha256::digest(&bytes));
+            map.insert(rel_path.to_string(), digest);
+        }
+    }
+    map
 }

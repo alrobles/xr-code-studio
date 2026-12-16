@@ -30,6 +30,8 @@ pub struct AuditLedgerEntry {
     pub xr_lock_sha256: Option<String>,
     pub diagnostic_codes: Vec<String>,
     pub dataframe_schemas_sha256: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mutated_files_sha256: BTreeMap<String, String>,
     pub prev_sha256: String,
     pub entry_sha256: String,
 }
@@ -44,6 +46,7 @@ pub struct AuditDraft {
     pub tool_input: serde_json::Value,
     pub ok: bool,
     pub result_summary: String,
+    pub mutated_files_sha256: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -150,6 +153,7 @@ impl ScientificAuditLedger {
             xr_lock_sha256,
             diagnostic_codes,
             dataframe_schemas_sha256,
+            mutated_files_sha256: draft.mutated_files_sha256,
             prev_sha256,
             entry_sha256: String::new(),
         };
@@ -191,6 +195,25 @@ impl ScientificAuditLedger {
     }
 
     pub fn verify_chain(&self) -> anyhow::Result<AuditVerificationReport> {
+        let _mem_guard = self.write_lock.lock().expect("ledger mutex");
+        let _lock_file = if self.ledger_path.is_file() {
+            let lock_path = self.ledger_path.with_extension("jsonl.lock");
+            if let Some(parent) = lock_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let f = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&lock_path)
+                .with_context(|| format!("failed to open lock {}", lock_path.display()))?;
+            f.lock()
+                .with_context(|| format!("failed to lock {}", lock_path.display()))?;
+            Some(f)
+        } else {
+            None
+        };
         let entries = match self.read_entries() {
             Ok(e) => e,
             Err(err) => {
@@ -321,6 +344,8 @@ fn compute_entry_hash(entry: &AuditLedgerEntry) -> anyhow::Result<String> {
         xr_lock_sha256: &'a Option<String>,
         diagnostic_codes: &'a [String],
         dataframe_schemas_sha256: &'a str,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        mutated_files_sha256: &'a BTreeMap<String, String>,
         prev_sha256: &'a str,
     }
     let payload = Canonical {
@@ -338,6 +363,7 @@ fn compute_entry_hash(entry: &AuditLedgerEntry) -> anyhow::Result<String> {
         xr_lock_sha256: &entry.xr_lock_sha256,
         diagnostic_codes: &entry.diagnostic_codes,
         dataframe_schemas_sha256: &entry.dataframe_schemas_sha256,
+        mutated_files_sha256: &entry.mutated_files_sha256,
         prev_sha256: &entry.prev_sha256,
     };
     let bytes = serde_json::to_vec(&payload)?;
