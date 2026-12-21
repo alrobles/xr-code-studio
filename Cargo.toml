@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 authors = ["alrobles Factory"]
 edition = "2024"
 # MSRV 1.96 required by upstream strands/harness-sdk; xr/xran workspace MSRV is 1.89
@@ -27,14 +27,14 @@ xrcs-daemon = { path = "./crates/xrcs-daemon" }
 strands = { git = "https://github.com/alrobles/harness-sdk.git", rev = "cfe77adefa02928cffbfaba69e4ba4e1173c8e0e", default-features = false, features = ["openai", "anthropic"] }
 
 # Upstream MIT static compiler crates from alrobles/xr (0% libR)
-xr-syntax = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
-xr-diagnostic = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
-xr-hir = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
-xr-types = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
-xr-transpile = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
-xr-pkg = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
-xr-mcp = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
-xr-worker = { git = "https://github.com/alrobles/xr.git", rev = "a0827f5eeda2e32f1d10c7c97e45d729452f3a77" }
+xr-syntax = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
+xr-diagnostic = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
+xr-hir = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
+xr-types = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
+xr-transpile = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
+xr-pkg = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
+xr-mcp = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
+xr-worker = { git = "https://github.com/alrobles/xr.git", rev = "ebc98bf1b30e9402fb544611aa99f7b5053c90ae" }
 
 anyhow = "1.0.104"
 axum = "0.8"

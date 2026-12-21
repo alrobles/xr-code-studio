@@ -24,6 +24,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -43,7 +44,7 @@ dependencies = [
 [[package]]
 name = "air_r_factory"
 version = "0.1.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "air_r_syntax",
  "biome_rowan",
@@ -52,7 +53,7 @@ dependencies = [
 [[package]]
 name = "air_r_parser"
 version = "0.1.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "air_r_factory",
  "air_r_syntax",
@@ -64,7 +65,7 @@ dependencies = [
 [[package]]
 name = "air_r_syntax"
 version = "0.1.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "biome_rowan",
  "serde",
@@ -3573,7 +3574,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4498,8 +4499,8 @@ dependencies = [
 
 [[package]]
 name = "xr-diagnostic"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "annotate-snippets",
  "serde",
@@ -4509,8 +4510,8 @@ dependencies = [
 
 [[package]]
 name = "xr-hir"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "bumpalo",
  "xr-syntax",
@@ -4518,8 +4519,8 @@ dependencies = [
 
 [[package]]
 name = "xr-mcp"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "anyhow",
  "serde",
@@ -4534,8 +4535,8 @@ dependencies = [
 
 [[package]]
 name = "xr-pkg"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
@@ -4557,8 +4558,8 @@ dependencies = [
 
 [[package]]
 name = "xr-syntax"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "air_r_factory",
  "air_r_parser",
@@ -4569,8 +4570,8 @@ dependencies = [
 
 [[package]]
 name = "xr-transpile"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "anyhow",
  "xr-hir",
@@ -4579,8 +4580,8 @@ dependencies = [
 
 [[package]]
 name = "xr-types"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "rustc-hash 2.1.4",
  "serde",
@@ -4591,8 +4592,8 @@ dependencies = [
 
 [[package]]
 name = "xr-worker"
-version = "0.2.0"
-source = "git+https://github.com/alrobles/xr.git?rev=a0827f5eeda2e32f1d10c7c97e45d729452f3a77#a0827f5eeda2e32f1d10c7c97e45d729452f3a77"
+version = "0.3.0"
+source = "git+https://github.com/alrobles/xr.git?rev=ebc98bf1b30e9402fb544611aa99f7b5053c90ae#ebc98bf1b30e9402fb544611aa99f7b5053c90ae"
 dependencies = [
  "anyhow",
  "hex",
@@ -4605,7 +4606,7 @@ dependencies = [
 
 [[package]]
 name = "xrcs-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4622,7 +4623,7 @@ dependencies = [
 
 [[package]]
 name = "xrcs-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -4644,7 +4645,7 @@ dependencies = [
 
 [[package]]
 name = "xrcs-daemon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4662,7 +4663,7 @@ dependencies = [
 
 [[package]]
 name = "xrcs-harness"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures",
@@ -4684,7 +4685,7 @@ dependencies = [
 
 [[package]]
 name = "xrcs-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4693,7 +4694,7 @@ dependencies = [
 
 [[package]]
 name = "xrcs-tui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "crossterm",

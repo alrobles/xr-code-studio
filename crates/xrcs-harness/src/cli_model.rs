@@ -3,7 +3,6 @@
 //! turns out-of-the-box without requiring raw API key env vars.
 
 use std::env;
-use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::RwLock;
@@ -270,7 +269,7 @@ fn invoke_cli_turn(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(ws_dir.path(), fs::Permissions::from_mode(0o700))
+        std::fs::set_permissions(ws_dir.path(), std::fs::Permissions::from_mode(0o700))
             .map_err(|e| format!("failed to chmod 0700 cli bridge tempdir: {e}"))?;
     }
 
